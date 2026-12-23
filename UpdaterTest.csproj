@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Same version/metadata wiring as the real app -->
+    <Version Condition="'$(Version)' == '' or '$(Version)' == '1.0.0'">0.0.0-local</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="UpdateRepo" Value="$(UpdateRepo)" />
+    <ProjectReference Include="..\..\src\GatherBot.Core\GatherBot.Core.csproj" />
+  </ItemGroup>
+</Project>

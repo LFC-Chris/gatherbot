@@ -1,0 +1,116 @@
+// End-to-end test: real BridgeServer + real gbbridge.lua running inside a simulated game (sim_game.lua).
+using System.Diagnostics;
+using GatherBot.Core;
+
+var cfg = new BotSettings { Port = 50999, Jitter = 0.2, RouteMaxLaps = 1, RouteDetect = 15, CraftCount = 2, FishMaxCasts = 2,
+                            CraftCrystal = "Wind Crystal", CraftIngredients = "Arrowwood Log", FishCatchMin = 1, FishCatchMax = 2 };
+using var server = new BridgeServer(cfg);
+string scenarioArg = args.Length > 3 ? args[3] : "all";
+string addonDir = Path.Combine(Path.GetTempPath(), "gb-addon", "gbbridge");
+if (scenarioArg == "bridge")
+{
+    // An old bridge install: version 1.0 in its own addon folder.
+    Directory.CreateDirectory(addonDir);
+    var old = File.ReadAllText(args[1]).Replace("addon.version = '1.2.0';", "addon.version = '1.0';");
+    File.WriteAllText(Path.Combine(addonDir, "gbbridge.lua"), old);
+    args[1] = Path.Combine(addonDir, "gbbridge.lua");
+    server.AppVersion = new Version(1, 2, 0);
+}
+var sim = Process.Start(new ProcessStartInfo("luajit", $"{args[0]} {args[1]} {args[2]} 50999 {addonDir}{Path.DirectorySeparatorChar}") { RedirectStandardOutput = true, UseShellExecute = false });
+sim.OutputDataReceived += (_, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
+sim.BeginOutputReadLine();
+
+Session s = null;
+var sw = Stopwatch.StartNew();
+while ((s = server.Sessions.FirstOrDefault()) == null || s.State.Status < 0) { if (sw.Elapsed.TotalSeconds > 15) throw new Exception("bridge never connected"); Thread.Sleep(100); }
+Console.WriteLine($"== Attached: {s.Name}");
+int printed = 0;
+void Flush() { var l = s.LogLines(); for (; printed < l.Length; printed++) Console.WriteLine("  [app log] " + l[printed]); }
+
+void WalkTo(double x, double y)
+{
+    var t = Stopwatch.StartNew();
+    while (s.DistanceTo(x, y, 0) > 1.0) { s.RunTowards(x, y, 0); Thread.Sleep(100); if (t.Elapsed.TotalSeconds > 30) throw new Exception("walk timeout"); }
+    s.StopRunning();
+}
+void RunJob(Job j, int timeout)
+{
+    s.StartJob(j);
+    var t = Stopwatch.StartNew();
+    Thread.Sleep(1000);
+    while (s.Job != null || s.IsStarting) { Thread.Sleep(200); Flush(); if (t.Elapsed.TotalSeconds > timeout) { s.StopJob("(test timeout)"); break; } }
+    Flush();
+    Console.WriteLine("== Result: " + (s.LastJob?.StatsText() ?? "(never started)"));
+}
+
+string scenario = scenarioArg;
+if (scenario == "bridge")
+{
+    Thread.Sleep(3000);
+    Flush();
+    var line = File.ReadAllLines(Path.Combine(addonDir, "gbbridge.lua")).First(l => l.StartsWith("addon.version"));
+    Console.WriteLine("   bridge file on disk now: " + line);
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
+// Pushes east/west until the game loads the other map, then waits for the load to finish.
+void WalkThroughZoneLine(double dirX)
+{
+    var t = Stopwatch.StartNew();
+    double startX = s.State.X;
+    while (!s.State.Zoning && Math.Abs(s.State.X - startX) < 100 && s.Now - s.State.ReceivedAt < 0.5)
+    {
+        s.RunTowards(s.State.X + dirX * 10, s.State.Y, 0);
+        Thread.Sleep(100);
+        if (t.Elapsed.TotalSeconds > 15) throw new Exception("never hit the zone line");
+    }
+    Thread.Sleep(500);
+    while (s.State.Zoning || s.Now - s.State.ReceivedAt > 0.5) Thread.Sleep(100);
+    Thread.Sleep(2000);
+}
+
+if (scenario == "zone")
+{
+    Console.WriteLine("== Z1. Record a route across a zone line (map 1 -> map 2)");
+    Console.WriteLine("   start recording: " + (s.StartRecording("tworoom") ?? "ok"));
+    WalkTo(58, 0);
+    WalkThroughZoneLine(+1);
+    WalkTo(530, 0);
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out var zr) ?? $"saved {zr.Points.Count} waypoints, transitions at [{string.Join(",", zr.Transitions)}]"));
+    Flush();
+    Console.WriteLine("   file: " + File.ReadAllText(Path.Combine(RouteStore.Folder, "tworoom.json")).Replace("\n", " ").Substring(0, 200) + "...");
+
+    Console.WriteLine("== Z2. Walk back to map 1 by hand, then run the route for 2 laps (there and back)");
+    WalkTo(500, 0);
+    WalkThroughZoneLine(-1);
+    WalkTo(5, 0);
+    cfg.RouteMaxLaps = 2;
+    RunJob(new RouteJob(s, cfg, "tworoom"), 240);
+    Console.WriteLine($"   ended at ({s.State.X:0}, {s.State.Y:0})");
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
+Console.WriteLine("== 1. Record a route (user walks a rectangle)");
+Console.WriteLine("   start recording: " + (s.StartRecording("testroute") ?? "ok"));
+WalkTo(60, 0); WalkTo(60, 12); WalkTo(0, 12); WalkTo(0, 1);
+Console.WriteLine("   stop recording: " + (s.StopRecording(out var route) ?? $"saved {route.Points.Count} waypoints, zone {route.Zone}"));
+Flush();
+
+Console.WriteLine("== 2. Run the route (1 lap) and gather points near it");
+RunJob(new RouteJob(s, cfg, "testroute"), 120);
+
+Console.WriteLine("== 3. Craft 2 synths");
+RunJob(new CraftJob(s, cfg), 60);
+
+Console.WriteLine("== 4. Fish 2 casts");
+RunJob(new FishJob(s, cfg), 60);
+
+Console.WriteLine("== 5. Error path: dig while not mounted");
+RunJob(new DigJob(s, cfg), 10);
+
+sim.Kill();
+Console.WriteLine("== DONE");

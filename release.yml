@@ -1,0 +1,70 @@
+# Builds GatherBot on every push to main. When version.txt names a version that has no release yet,
+# it also publishes a GitHub Release (GatherBot-<version>.zip), which the app finds and installs.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(tr -d ' \r\n' < version.txt)
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "v$VER is already released; this run only checks that everything builds."
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Stamp the bridge with this version
+        run: sed -i -E "s/^addon\.version[[:space:]]*=.*$/addon.version = '${{ steps.v.outputs.ver }}';/" ashita/gbbridge/gbbridge.lua
+
+      - name: Build
+        run: >
+          dotnet publish src/GatherBot.App/GatherBot.App.csproj -c Release -r win-x64
+          --self-contained false -p:PublishSingleFile=true
+          -p:Version=${{ steps.v.outputs.ver }} -p:UpdateRepo=${{ github.repository }}
+          -o out/app
+
+      - name: Package
+        run: |
+          VER=${{ steps.v.outputs.ver }}
+          rm -f out/app/*.pdb
+          cp README.md out/app/
+          mkdir -p out/gbbridge
+          cp ashita/gbbridge/gbbridge.lua out/gbbridge/
+          (cd out && zip -r "../GatherBot-$VER.zip" app gbbridge)
+          # Release notes: the "## <version>" section of CHANGELOG.md.
+          awk -v v="## $VER" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "GatherBot $VER" > notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GatherBot-${{ steps.v.outputs.ver }}
+          path: GatherBot-${{ steps.v.outputs.ver }}.zip
+
+      - name: Publish release
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "v${{ steps.v.outputs.ver }}" "GatherBot-${{ steps.v.outputs.ver }}.zip"
+          --repo "$GITHUB_REPOSITORY" --title "GatherBot ${{ steps.v.outputs.ver }}" --notes-file notes.md

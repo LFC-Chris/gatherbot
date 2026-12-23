@@ -1,0 +1,209 @@
+--[[
+  Fake FFXI + Ashita for testing gbbridge.lua without the game.
+  Runs the real addon file against a small simulated world and real LuaSocket.
+  Usage: luajit sim_game.lua <path-to-gbbridge.lua> <ashita-libs-dir> <port>
+--]]
+
+io.stdout:setvbuf('line');
+local bridge_path, libs, port = arg[1], arg[2], tonumber(arg[3] or '50999');
+package.path = libs .. '/?.lua;' .. package.path;
+bit = require('bit');
+local socket = require('socket');
+
+-- Ashita "sugar" the addon relies on.
+T = function (t) return t; end
+string.fmt = string.format;
+function string:args() local t = {}; for w in self:gmatch('%S+') do t[#t + 1] = w; end return t; end
+package.preload['common'] = function () end
+package.preload['chat'] = function ()
+    return { header = function (h) return { append = function (_, m) return '[' .. h .. '] ' .. m; end }; end, message = function (m) return m; end };
+end
+package.preload['settings'] = function ()
+    return { load = function (d) d.port = port; return d; end, register = function () end, save = function () end };
+end
+
+local t0 = socket.gettime();
+local function now() return socket.gettime() - t0; end
+ashita = { time = { clock = function () return { ms = now() * 1000 }; end }, events = {} };
+local handlers = {};
+function ashita.events.register(name, _, fn) handlers[name] = fn; end
+
+----------------------------------------------------------------------------------------------------
+-- World
+----------------------------------------------------------------------------------------------------
+
+local ents = {
+    [1]  = { name = 'Testchar',         x = 0,  y = 0,  z = 0, st = 0, sid = 0x1001 },
+    [50] = { name = 'Mining Point',     x = 30, y = 6,  z = 0, st = 0, sid = 0x01000050, gathers = 0 },
+    [60] = { name = 'Logging Point',    x = 45, y = -4, z = 0, st = 0, sid = 0x01000060, gathers = 0 },
+    [70] = { name = 'Excavation Point', x = 200, y = 200, z = 0, st = 0, sid = 0x01000070, gathers = 0 },
+    [51] = { name = 'Mining Point',     x = 520, y = 6,  z = 0, st = 0, sid = 0x01000051, gathers = 0 },
+};
+
+
+local item_ids = { ['pickaxe'] = 605, ['hatchet'] = 1021, ['sickle'] = 1020, ['wind crystal'] = 4097, ['arrowwood log'] = 688, ['gysahl greens'] = 4545 };
+local inv = {
+    [3] = { Id = 605, Count = 5, Flags = 0 },
+    [4] = { Id = 1021, Count = 2, Flags = 0 },
+    [5] = { Id = 4097, Count = 3, Flags = 0 },
+    [6] = { Id = 688, Count = 3, Flags = 0 },
+};
+local run = { on = false, dx = 0, dy = 0, dz = 0 };
+local timers = {};   -- { at, fn }
+local function after(secs, fn) table.insert(timers, { at = now() + secs, fn = fn }); end
+
+-- Two "maps" in the same zone joined by zone lines (map 1 is around x 0-60, map 2 around x 500-530):
+--   walking east past x = 62 on map 1 loads map 2 at (500, 0); walking west past x = 497 on map 2
+--   loads map 1 at (57, 0). While loading, the client reports zoning and position (0,0,0), and for
+--   the first 2 seconds it doesn't render at all (so the bridge sends nothing).
+local zone = { loading_until = 0, quiet_until = 0, dest = nil };
+local function check_zone_lines(t)
+    local me = ents[1];
+    if (zone.dest ~= nil) then return; end
+    local function go(dx, dy, label)
+        print('  [game] zone line: ' .. label);
+        zone.dest = { dx, dy };
+        zone.loading_until, zone.quiet_until = t + 3.5, t + 2.0;
+        run.on = false;
+    end
+    if (me.x > 62 and me.x < 100 and math.abs(me.y) < 3) then go(500, 0, 'map 1 -> map 2'); end
+    if (me.x < 497 and me.x > 450 and math.abs(me.y) < 3) then go(57, 0, 'map 2 -> map 1'); end
+end
+local function zoning() return zone.dest ~= nil; end
+local function say(text) print('  [game chat] ' .. text); handlers.text_in({ message = text, message_modified = text, mode = 0 }); end
+local function packet_in(id, bytes)
+    local s = string.char(unpack(bytes));
+    handlers.packet_in({ id = id, data = s, data_modified = s });
+end
+local function dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2); end
+local function take(id, n)
+    for _, it in pairs(inv) do if (it.Id == id and it.Count >= n) then it.Count = it.Count - n; return true; end end
+    return false;
+end
+local fishing_key = 0;
+
+AshitaCore = {
+    GetMemoryManager = function () return {
+        GetParty = function () return {
+            GetMemberTargetIndex = function () return 1; end,
+            GetMemberServerId = function () return ents[1].sid; end,
+            GetMemberZone = function () return 196; end,
+            GetMemberName = function () return 'Testchar'; end,
+        }; end,
+        GetPlayer = function () return { GetIsZoning = function () return zoning() and 1 or 0; end }; end,
+        GetEntity = function () return {
+            GetStatus = function (_, i) return ents[i] and ents[i].st or 0; end,
+            GetRenderFlags0 = function (_, i) return ents[i] and 0x200 or 0; end,
+            GetName = function (_, i) return ents[i] and ents[i].name; end,
+            GetDistance = function (_, i) local d = dist(ents[1], ents[i]); return d * d; end,
+            GetLocalPositionX = function (_, i) return zoning() and 0 or ents[i].x; end,
+            GetLocalPositionY = function (_, i) return zoning() and 0 or ents[i].y; end,
+            GetLocalPositionZ = function (_, i) return zoning() and 0 or ents[i].z; end,
+            GetServerId = function (_, i) return ents[i].sid; end,
+        }; end,
+        GetAutoFollow = function () return {
+            SetFollowDeltaX = function (_, v) run.dx = v; end,
+            SetFollowDeltaY = function (_, v) run.dy = v; end,
+            SetFollowDeltaZ = function (_, v) run.dz = v; end,
+            SetIsAutoRunning = function (_, v) run.on = (v == 1); end,
+        }; end,
+        GetInventory = function () return {
+            GetContainerCountMax = function () return 80; end,
+            GetContainerCount = function () return 20; end,
+            GetContainerItem = function (_, c, s) return inv[s]; end,
+        }; end,
+    }; end,
+    GetResourceManager = function () return {
+        GetItemByName = function (_, n) local id = item_ids[n:lower()]; return id and { Id = id } or nil; end,
+    }; end,
+    GetChatManager = function () return {
+        QueueCommand = function (_, _, c)
+            print('  [game] command ' .. c);
+            if (c == '/fish') then
+                ents[1].st = 56;
+                after(2.5, function ()
+                    fishing_key = 0xBEEF1234;
+                    local b = { 0x15, 0x0C, 0, 0 };
+                    for k = 5, 24 do b[k] = 0; end
+                    b[0x10 + 1], b[0x11 + 1] = 30, 0;                      -- 30 s time limit
+                    b[0x14 + 1], b[0x15 + 1], b[0x16 + 1], b[0x17 + 1] = 0x34, 0x12, 0xEF, 0xBE;
+                    packet_in(0x115, b);
+                end);
+            end
+        end,
+    }; end,
+    GetPacketManager = function () return {
+        AddOutgoingPacket = function (_, id, p)
+            local function r16(o) return p[o + 1] + p[o + 2] * 256; end
+            local function r32(o) return r16(o) + r16(o + 2) * 65536; end
+            if (id == 0x036) then
+                local npc = ents[r16(0x3A)];
+                local slot = p[0x30 + 1];
+                print(('  [game] trade slot %d (item %d) to %s, distance %.1f'):fmt(slot, inv[slot] and inv[slot].Id or -1, npc.name, dist(ents[1], npc)));
+                if (r32(0x04) ~= npc.sid or dist(ents[1], npc) > 6) then say('You cannot reach that.'); return; end
+                ents[1].st = 4;
+                after(2.0, function ()
+                    ents[1].st = 0;
+                    npc.gathers = npc.gathers + 1;
+                    say(npc.name == 'Mining Point' and 'You successfully dig up a chunk of copper ore!' or 'You successfully cut off an arrowwood log!');
+                    if (npc.gathers == 2) then
+                        -- Point relocates after two gathers.
+                        npc.x, npc.y = npc.x + 120, npc.y + 120;
+                        print('  [game] ' .. npc.name .. ' relocated');
+                    end
+                end);
+            elseif (id == 0x096) then
+                print(('  [game] synth: crystal %d, %d ingredient(s), first %d in slot %d'):fmt(r16(0x06), p[0x09 + 1], r16(0x0A), p[0x1A + 1]));
+                take(r16(0x06), 1); take(r16(0x0A), 1);
+                ents[1].st = 44;
+                after(3.0, function ()
+                    local a = { 0x30, 0x08 }; for k = 3, 16 do a[k] = 0; end
+                    a[0x08 + 1] = 1; a[0x0C + 1] = 2;   -- HQ animation
+                    packet_in(0x030, a);
+                    local r = { 0x6F, 0x10 }; for k = 3, 32 do r[k] = 0; end
+                    packet_in(0x06F, r);
+                    ents[1].st = 0;
+                    say('Your woodworking skill rises 0.1 points.');
+                end);
+            elseif (id == 0x110) then
+                print(('  [game] fishing action mode %d, stamina %d, key %X'):fmt(p[0x0E + 1], r32(0x08), r32(0x10)));
+                if (r32(0x10) == fishing_key and p[0x0E + 1] == 3) then
+                    after(0.5, function () ents[1].st = 0; say('Testchar caught a moat carp!'); end);
+                end
+            end
+        end,
+    }; end,
+};
+
+----------------------------------------------------------------------------------------------------
+-- Run the addon
+----------------------------------------------------------------------------------------------------
+
+addon = { path = arg[4] };
+dofile(bridge_path);
+handlers.load();
+
+local last = now();
+while (now() < 400) do
+    local t = now();
+    local dt = t - last; last = t;
+    if (run.on) then
+        local speed = 5.0 * dt;
+        ents[1].x = ents[1].x + run.dx * speed;
+        ents[1].y = ents[1].y + run.dy * speed;
+        ents[1].z = ents[1].z + run.dz * speed;
+    end
+    for i = #timers, 1, -1 do
+        if (timers[i].at <= t) then local f = timers[i].fn; table.remove(timers, i); f(); end
+    end
+    check_zone_lines(t);
+    if (zone.dest ~= nil and t >= zone.loading_until) then
+        ents[1].x, ents[1].y = zone.dest[1], zone.dest[2];
+        zone.dest = nil;
+        print(('  [game] arrived at (%.0f, %.0f)'):fmt(ents[1].x, ents[1].y));
+    end
+    if (not (zone.dest ~= nil and t < zone.quiet_until)) then
+        handlers.d3d_present();
+    end
+    socket.sleep(0.02);
+end

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>GatherBot</AssemblyName>
+    <RootNamespace>GatherBot.App</RootNamespace>
+    <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+    <!-- Release builds (GitHub Actions) pass -p:Version=... and -p:UpdateRepo=owner/repo. -->
+    <Version Condition="'$(Version)' == '' or '$(Version)' == '1.0.0'">0.0.0-local</Version>
+    <UpdateRepo Condition="'$(UpdateRepo)' == ''"></UpdateRepo>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="UpdateRepo" Value="$(UpdateRepo)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GatherBot.Core\GatherBot.Core.csproj" />
+  </ItemGroup>
+</Project>

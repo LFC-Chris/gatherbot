@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The app carries the bridge addon so it can update connected games itself. -->
+    <EmbeddedResource Include="..\..\ashita\gbbridge\gbbridge.lua" LogicalName="gbbridge.lua" />
+  </ItemGroup>
+</Project>
