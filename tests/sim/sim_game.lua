@@ -50,6 +50,14 @@ local me_hp, me_tp, locked = 100, 0, 0
 -- Jobs: WAR70 / DNC35. Buffs: id -> expiry time. Recasts: recast id -> ready time. Trusts in the party.
 local buffs, recasts, trusts = {}, {}, {}
 local last_move_t = -100   -- last time the character moved (casting needs you to stand still)
+-- Job abilities this WAR/DNC has (ids 0x200+ like the real game data). Targets: 0x01 self, 0x20 enemy.
+local abilities = {
+    [0x210] = { Name = { 'Berserk' },        RecastTimerId = 1,   Targets = 0x01, TPCost = 0 },
+    [0x211] = { Name = { 'Warcry' },         RecastTimerId = 2,   Targets = 0x01, TPCost = 0 },
+    [0x212] = { Name = { 'Provoke' },        RecastTimerId = 5,   Targets = 0x20, TPCost = 0 },
+    [0x213] = { Name = { 'Drain Samba II' }, RecastTimerId = 216, Targets = 0x01, TPCost = 250 },
+    [0x214] = { Name = { 'Broken Thing' },   RecastTimerId = 99,  Targets = 0x01, TPCost = 0 },
+};
 local function buff_list()
     local out = {};
     for id, exp in pairs(buffs) do if (exp > now()) then table.insert(out, id); end end
@@ -126,6 +134,8 @@ AshitaCore = {
             GetMainJob = function () return 1; end, GetMainJobLevel = function () return 70; end,
             GetSubJob = function () return 19; end, GetSubJobLevel = function () return 35; end,
             GetBuffs = function () return buff_list(); end,
+            HasAbilityData = function () return true; end,
+            HasAbility = function (_, id) return abilities[id] ~= nil; end,
         }; end,
         GetRecast = function () return {
             GetAbilityTimer = function (_, x) local r = recast_slots()[x]; return r and r[2] or 0; end,
@@ -164,11 +174,22 @@ AshitaCore = {
     }; end,
     GetResourceManager = function () return {
         GetItemByName = function (_, n) local id = item_ids[n:lower()]; return id and { Id = id } or nil; end,
+        GetAbilityById = function (_, id) return abilities[id]; end,
     }; end,
     GetChatManager = function () return {
         QueueCommand = function (_, _, c)
             print('  [game] command ' .. c);
-            local ja = c:match('^/ja "([^"]+)" <me>');
+            local ja, jt = c:match('^/ja "([^"]+)" (<%a+>)');
+            if (ja == 'Berserk' or ja == 'Warcry' or ja == 'Provoke' or ja == 'Broken Thing') then
+                local rec = { Berserk = { 1, 300, '<me>' }, Warcry = { 2, 300, '<me>' }, Provoke = { 5, 30, '<t>' } };
+                local r = rec[ja];
+                if (r == nil) then print('  [game] REFUSED ' .. ja); say('You cannot use that job ability.'); return; end
+                if (jt ~= r[3]) then print(('  [game] REFUSED %s %s (wrong target)'):fmt(ja, jt)); say('That action requires a different target.'); return; end
+                if ((recasts[r[1]] or 0) > now()) then say('You must wait longer to perform that action.'); return; end
+                recasts[r[1]] = now() + r[2];
+                print(('  [game] JA %s %s'):fmt(ja, jt));
+                return;
+            end
             local ma = c:match('^/ma "([^"]+)" <me>');
             local costs = { ['Drain Samba II'] = { 250, 216, 60 }, ['Curing Waltz II'] = { 350, 186, 8 }, ['Curing Waltz'] = { 200, 217, 6 }, ['Healing Waltz'] = { 200, 215, 8 } };
             if (ja ~= nil) then

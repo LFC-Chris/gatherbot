@@ -192,8 +192,8 @@ local function snapshot()
     -- Ability recasts still running: { recast id, seconds left } (timers are in 1/60 s; slot 0 is the 1-hour).
     local recasts = {};
     local rc = mm():GetRecast();
-    for x = 1, 31 do
-        local t = rc:GetAbilityTimer(x);
+    for x = 0, 31 do
+        local t = rc:GetAbilityTimer(x);   -- slot 0 is the 1-hour ability (timer id 0)
         if (t ~= nil and t > 0) then table.insert(recasts, { rc:GetAbilityTimerId(x), t / 60 }); end
     end
 
@@ -278,6 +278,32 @@ function handlers.watch(m)
     for _, n in ipairs(m.mobs or {}) do link.watch_mobs[n:lower()] = true; end
     link.attackers = m.attackers == true;
     link.watch_items = m.items or {};
+end
+
+-- Abilities ---------------------------------------------------------------------------------------
+
+-- The job abilities this character has right now (main + support job), with what the app needs to
+-- use them: exact name, recast timer, TP cost and whether they target an enemy.
+-- Job abilities live at ids 0x200+ in the game's ability data (below that are weapon skills).
+function handlers.abilities()
+    local player = mm():GetPlayer();
+    local res = AshitaCore:GetResourceManager();
+    local list = {};
+    if (player:HasAbilityData()) then
+        for id = 0x200, 0x7FF do
+            local a = res:GetAbilityById(id);
+            if (a ~= nil and player:HasAbility(id)) then
+                local name = a.Name and a.Name[1] or '';
+                if (name ~= '') then
+                    table.insert(list, {
+                        id = id, name = name, recast = a.RecastTimerId, tp = a.TPCost or 0,
+                        enemy = bit.band(a.Targets or 0, 0x20) ~= 0,
+                    });
+                end
+            end
+        end
+    end
+    send({ t = 'abilities', ready = player:HasAbilityData(), list = list });
 end
 
 -- Combat ----------------------------------------------------------------------------------------

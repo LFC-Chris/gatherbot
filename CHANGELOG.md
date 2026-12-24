@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+- Farming: a **job ability checklist**. It lists the abilities your character has right now (main and support job), with the exact names from the game, and refreshes when you change jobs. Tick the ones to use: during fights the bot uses them whenever their recast is ready and you have the TP. Self-buffs like Berserk go on you, and ones like Provoke go on the monster.
+  - Sambas and waltzes stay in the Dancer section, which has smarter rules for them.
+  - An ability the game keeps refusing (for example, one that needs a pet) is dropped for the rest of the run after 3 tries.
+- The gbbridge addon can now send the character's job abilities and the 1-hour ability's recast (it updates itself when it connects).
+
 ## 1.5.1
 - Fixed: on a route, trusts were never called. The bot cast while the character was still moving, so the cast got interrupted, and after 3 of those it gave up on the trust. It now stops, waits until the character is standing still, then casts. An interrupted cast is retried a few seconds later and doesn't count as the trust failing to come.
 

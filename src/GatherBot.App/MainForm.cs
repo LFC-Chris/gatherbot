@@ -36,6 +36,12 @@ public sealed class MainForm : Form
     private UpdateInfo pendingUpdate;
     private bool checking;
 
+    // Farming: job ability checklist (rebuilt when the selected character or its ability list changes)
+    private readonly CheckedListBox lstAbilities = new() { Width = 300, Height = 150, CheckOnClick = true, IntegralHeight = false };
+    private readonly Label lblAbilities = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(560, 0) };
+    private string shownAbilitiesKey;
+    private bool fillingAbilities;
+
     private int shownLogCount = -1;
     private string shownLogLast;
     private int shownLogSession = -1;
@@ -266,6 +272,29 @@ public sealed class MainForm : Form
         Row(g, "Rest until HP %", Num(cfg.FarmRestUntil, 10, 100, 0, v => cfg.FarmRestUntil = (int)v));
         Row(g, "Stop after kills (0 = never)", Num(cfg.FarmMaxKills, 0, 100000, 0, v => cfg.FarmMaxKills = (int)v));
 
+        Row(g, null, new Label { Text = "Job abilities to use in fights", AutoSize = true, Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold), Margin = new Padding(3, 12, 3, 3) });
+        var abilityRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        var abilityButtons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var btnAbRefresh = new Button { Text = "Refresh list", Width = 100 };
+        var btnAbNone = new Button { Text = "Untick all", Width = 100 };
+        abilityButtons.Controls.AddRange(new Control[] { btnAbRefresh, btnAbNone });
+        abilityRow.Controls.AddRange(new Control[] { lstAbilities, abilityButtons });
+        Row(g, null, abilityRow);
+        Row(g, null, lblAbilities);
+        lstAbilities.ItemCheck += (_, e) =>
+        {
+            if (fillingAbilities) return;
+            var name = lstAbilities.Items[e.Index].ToString();
+            cfg.FarmAbilities.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+            if (e.NewValue == CheckState.Checked) cfg.FarmAbilities.Add(name);
+        };
+        btnAbRefresh.Click += (_, _) => { Selected()?.RequestAbilities(); shownAbilitiesKey = null; };
+        btnAbNone.Click += (_, _) =>
+        {
+            foreach (var item in lstAbilities.Items) cfg.FarmAbilities.RemoveAll(n => string.Equals(n, item.ToString(), StringComparison.OrdinalIgnoreCase));
+            shownAbilitiesKey = null;
+        };
+
         Row(g, null, new Label { Text = "Dancer (main or support job)", AutoSize = true, Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold), Margin = new Padding(3, 12, 3, 3) });
         var samba = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
         samba.Items.AddRange(new object[] { "Drain Samba", "Aspir Samba", "Haste Samba" });
@@ -495,6 +524,7 @@ public sealed class MainForm : Form
             lblStatus.Text = lblStats.Text = "";
             btnStop.Enabled = false;
             SetRecordingUi(null);
+            UpdateAbilityList(null);
             ShowLog(null);
             return;
         }
@@ -517,7 +547,37 @@ public sealed class MainForm : Form
         }
         btnStop.Enabled = job != null;
         SetRecordingUi(s);
+        UpdateAbilityList(s);
         ShowLog(s);
+    }
+
+    /// <summary>Fills the Farming tab's ability checklist from the selected character's current jobs.</summary>
+    private void UpdateAbilityList(Session s)
+    {
+        var key = s == null ? "none" : $"{s.Id}:{s.AbilitiesVersion}";
+        if (key == shownAbilitiesKey) return;
+        shownAbilitiesKey = key;
+
+        fillingAbilities = true;
+        lstAbilities.BeginUpdate();
+        lstAbilities.Items.Clear();
+        // Sambas and waltzes have their own smarter options in the Dancer section below.
+        var list = s?.Abilities.Where(a => !a.Name.Contains("Samba") && !a.Name.Contains("Waltz")).ToList() ?? new List<AbilityInfo>();
+        foreach (var a in list)
+        {
+            bool on = cfg.FarmAbilities.Contains(a.Name, StringComparer.OrdinalIgnoreCase);
+            lstAbilities.Items.Add(a.Name, on);
+        }
+        lstAbilities.EndUpdate();
+        fillingAbilities = false;
+
+        if (s == null) lblAbilities.Text = "Select a character to see its job abilities.";
+        else if (s.Abilities.Count == 0) lblAbilities.Text = "No abilities from the game yet (it sends them shortly after login). Click Refresh list.";
+        else
+        {
+            lblAbilities.Text = $"{list.Count} abilities for your current jobs. Ticked ones are used in fights whenever their recast is ready " +
+                                "(on yourself, or on the monster for ones like Provoke). The list follows job changes.";
+        }
     }
 
     private void SetRecordingUi(Session s)

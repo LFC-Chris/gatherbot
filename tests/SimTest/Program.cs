@@ -102,7 +102,7 @@ if (scenario == "trustroute")
     return;
 }
 
-if (scenario == "farm" || scenario == "dancer")
+if (scenario == "farm" || scenario == "dancer" || scenario == "abil")
 {
     Console.WriteLine("== F1. Record a patrol route across the zone line (map 1 -> map 2)");
     Console.WriteLine("   start recording: " + (s.StartRecording("patrol") ?? "ok"));
@@ -124,6 +124,14 @@ if (scenario == "farm" || scenario == "dancer")
     cfg.FarmTargets = "Forest Hare"; cfg.FarmUseRoute = true; cfg.FarmRouteName = "patrol"; cfg.FarmDetect = 15;
     cfg.FarmFightBack = true; cfg.FarmWeaponskill = "Fast Blade"; cfg.FarmWsTp = 1000;
     cfg.FarmRestBelow = 40; cfg.FarmRestUntil = 90; cfg.FarmMaxKills = 3; cfg.PauseWhenEngaged = true;
+    if (scenario == "abil")
+    {
+        Thread.Sleep(1500);
+        Console.WriteLine("   abilities the game reports: " + string.Join(", ", s.Abilities.Select(x => $"{x.Name}{(x.OnEnemy ? " (enemy)" : "")} r{x.RecastId}")));
+        cfg.FarmAbilities = new List<string> { "Berserk", "Warcry", "Provoke", "Broken Thing" };
+        Console.WriteLine("   + ticked: " + string.Join(", ", cfg.FarmAbilities));
+        cfg.FarmMaxKills = 4;
+    }
     if (scenario == "dancer")
     {
         Console.WriteLine("   + dancer: Drain Samba, Curing Waltz below 60%, Healing Waltz after 3 s; trusts: Kupipi, Shantotto II, Nobody Real");

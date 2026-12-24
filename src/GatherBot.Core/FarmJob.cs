@@ -25,6 +25,7 @@ public sealed class FarmJob : Job
     private readonly List<double> restInterruptions = new();
     private readonly DancerSupport dancer;
     private readonly TrustCaller trusts;
+    private readonly AbilityUser abilities;
     private readonly Dictionary<int, double> blacklist = new();
 
     public FarmJob(IGame game, BotSettings cfg) : base(game, cfg)
@@ -36,6 +37,7 @@ public sealed class FarmJob : Job
         routeName = cfg.FarmRouteName;
         dancer = new DancerSupport(game, cfg);
         trusts = cfg.FarmCallTrusts ? new TrustCaller(game, cfg.FarmTrusts) : null;
+        abilities = new AbilityUser(game, cfg);
     }
 
     public override string Name => "farm";
@@ -52,6 +54,7 @@ public sealed class FarmJob : Job
         if (dancer.SambasUsed + dancer.CuresUsed + dancer.WaltzesUsed > 0)
             s += $" | Sambas {dancer.SambasUsed} | Curing Waltzes {dancer.CuresUsed} | Healing Waltzes {dancer.WaltzesUsed}";
         if (trusts != null) s += $" | Trusts called {trusts.Called}";
+        if (abilities.Used > 0) s += $" | Abilities {abilities.Used}";
         if (follow != null) s += $" | Laps {follow.Laps}";
         return s;
     }
@@ -130,6 +133,7 @@ public sealed class FarmJob : Job
         }
         if (now < WaitUntil) return TickResult.None;
         var s = G.State;
+        abilities.Observe(now);
 
         if (Cfg.FarmMaxKills > 0 && Kills >= Cfg.FarmMaxKills && state == "travel")
             return TickResult.Stop($"Reached {Cfg.FarmMaxKills} kills.");
@@ -284,6 +288,7 @@ public sealed class FarmJob : Job
 
                 // Dancer abilities (heal, cure, samba) go before weapon skills.
                 if (dancer.Tick(now, inCombat: true)) { nextWs = Math.Max(nextWs, now + 2.5); }
+                else if (abilities.Tick(now)) { nextWs = Math.Max(nextWs, now + 2.5); }
                 else if (!string.IsNullOrWhiteSpace(Cfg.FarmWeaponskill) && s.Tp >= Cfg.FarmWsTp && now >= nextWs)
                 {
                     G.Command($"/ws \"{Cfg.FarmWeaponskill.Trim()}\" <t>");

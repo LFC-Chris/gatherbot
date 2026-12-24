@@ -34,6 +34,15 @@ public sealed class Session : IGame, IDisposable
     public double Now => clock.Elapsed.TotalSeconds;
 
     public Job Job => job;
+
+    /// <summary>Current job abilities; AbilitiesVersion changes whenever a new list arrives.</summary>
+    public IReadOnlyList<AbilityInfo> Abilities { get; private set; } = Array.Empty<AbilityInfo>();
+    public int AbilitiesVersion { get; private set; }
+    private string abilitiesForJob = "";
+    private double abilitiesAskedAt = -100;
+
+    /// <summary>Asks the bridge for the character's job abilities.</summary>
+    public void RequestAbilities() { abilitiesAskedAt = Now; Send(new { t = "abilities" }); }
     public bool IsStarting => pendingJob != null;
     public double StartedAt { get; private set; }
     public bool Paused { get; private set; }
@@ -189,6 +198,23 @@ public sealed class Session : IGame, IDisposable
                     case "bye":
                         Close();
                         break;
+                    case "abilities":
+                        var list = new List<AbilityInfo>();
+                        if (m.TryGetProperty("list", out var al) && al.ValueKind == JsonValueKind.Array)
+                            foreach (var a in al.EnumerateArray())
+                                list.Add(new AbilityInfo
+                                {
+                                    Id = a.GetProperty("id").GetInt32(),
+                                    Name = a.GetProperty("name").GetString(),
+                                    RecastId = a.GetProperty("recast").GetInt32(),
+                                    TpCost = a.TryGetProperty("tp", out var atp) ? atp.GetInt32() : 0,
+                                    OnEnemy = a.TryGetProperty("enemy", out var en) && en.ValueKind == JsonValueKind.True,
+                                });
+                        Abilities = list.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                        AbilitiesVersion++;
+                        // The game may not have sent ability data yet right after login; ask again shortly.
+                        if (list.Count == 0) abilitiesForJob = "";
+                        break;
                     default:
                         events.Enqueue((t, m));
                         break;
@@ -228,6 +254,17 @@ public sealed class Session : IGame, IDisposable
         }
 
         var s = State;
+
+        // Keep the ability list in step with the current job / support job (and fetch it at first).
+        if (s.MainJob > 0)
+        {
+            var jobKey = $"{s.MainJob}/{s.MainLevel}/{s.SubJob}/{s.SubLevel}";
+            if (jobKey != abilitiesForJob && now - abilitiesAskedAt > 5)
+            {
+                abilitiesForJob = jobKey;
+                RequestAbilities();
+            }
+        }
 
         if (Recorder != null)
         {

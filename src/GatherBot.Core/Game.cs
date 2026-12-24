@@ -100,10 +100,24 @@ public sealed class GameState
     }
 }
 
+/// <summary>A job ability the character has (main or support job), as the game describes it.</summary>
+public sealed class AbilityInfo
+{
+    public int Id;
+    public string Name;
+    public int RecastId;
+    public int TpCost;
+    /// <summary>True if it's used on an enemy (&lt;t&gt;), false for yourself (&lt;me&gt;).</summary>
+    public bool OnEnemy;
+    public override string ToString() => Name;
+}
+
 /// <summary>What a job can see and do. Implemented by <see cref="Session"/> (and by fakes in tests).</summary>
 public interface IGame
 {
     GameState State { get; }
+    /// <summary>The character's current job abilities (empty until the game has sent them).</summary>
+    IReadOnlyList<AbilityInfo> Abilities { get; }
     double Now { get; }
     void Send(object message);
     void Log(string message);

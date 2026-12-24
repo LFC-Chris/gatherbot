@@ -231,3 +231,59 @@ public sealed class TrustCaller
             Interrupted(G.Now);
     }
 }
+
+/// <summary>
+/// Uses the job abilities you ticked on the Farming tab during fights, whenever their recast is ready
+/// and you have the TP. One ability at a time. An ability the game keeps refusing (no recast starts
+/// after using it) is dropped for the rest of the run.
+/// </summary>
+public sealed class AbilityUser
+{
+    private readonly IGame G;
+    private readonly BotSettings cfg;
+    private readonly Dictionary<string, double> retryAt = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> refused = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> dropped = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(AbilityInfo A, double At)> pending = new();   // uses not yet confirmed
+    private double busyUntil;
+
+    public int Used;
+
+    public AbilityUser(IGame game, BotSettings cfg) { G = game; this.cfg = cfg; }
+
+    /// <summary>Checks whether the last ability went off. Safe to call every tick, in or out of a fight.</summary>
+    public void Observe(double now)
+    {
+        var s = G.State;
+        // Did they go off? Using an ability starts its recast; if none started, the game refused it.
+        foreach (var p in pending.Where(p => now - p.At > 3).ToList())
+        {
+            pending.Remove(p);
+            if (s.Recasts.ContainsKey(p.A.RecastId)) { refused.Remove(p.A.Name); continue; }
+            int n = refused[p.A.Name] = refused.GetValueOrDefault(p.A.Name) + 1;
+            if (n >= 3 && dropped.Add(p.A.Name))
+                G.Log($"{p.A.Name} keeps getting refused by the game; not using it again this run.");
+        }
+    }
+
+    public bool Tick(double now)
+    {
+        var s = G.State;
+        Observe(now);
+        if (now < busyUntil || cfg.FarmAbilities.Count == 0) return false;
+        foreach (var a in G.Abilities)
+        {
+            if (!cfg.FarmAbilities.Contains(a.Name, StringComparer.OrdinalIgnoreCase) || dropped.Contains(a.Name)) continue;
+            if (!s.RecastReady(a.RecastId) || s.Tp < a.TpCost) continue;
+            if (retryAt.TryGetValue(a.Name, out var at) && now < at) continue;
+            G.Command($"/ja \"{a.Name}\" {(a.OnEnemy ? "<t>" : "<me>")}");
+            G.Log($"{a.Name}.");
+            Used++;
+            retryAt[a.Name] = now + 10;   // don't fire it again before its recast has had time to show up
+            pending.Add((a, now));
+            busyUntil = now + 2.5;
+            return true;
+        }
+        return false;
+    }
+}

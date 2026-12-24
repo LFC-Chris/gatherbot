@@ -64,6 +64,9 @@ public sealed class BotSettings
     /// <summary>Only cure a debuff once it has lasted this many seconds (short ones wear off by themselves).</summary>
     public int FarmDebuffSeconds { get; set; } = 5;
 
+    // Farming: job abilities to use in fights (by name, from the list the game reports for your jobs)
+    public List<string> FarmAbilities { get; set; } = new();
+
     // Farming: trusts
     public bool FarmCallTrusts { get; set; } = false;
     /// <summary>Trust spell names, comma separated, in the order to call them.</summary>
