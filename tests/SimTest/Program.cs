@@ -71,6 +71,23 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
+if (scenario == "farfight")
+{
+    Console.WriteLine("== X1. Record a short route on map 1 (0,0) -> (30,0)");
+    Console.WriteLine("   start recording: " + (s.StartRecording("short") ?? "ok"));
+    WalkTo(30, 0);
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out var xr) ?? $"saved {xr.Points.Count} waypoints"));
+    WalkTo(1, 0);
+
+    Console.WriteLine("== X2. Farm Forest Hares with a 40-yalm detection distance (one hare is 35 yalms off the route), stop at 2 kills");
+    cfg.FarmTargets = "Forest Hare"; cfg.FarmFightBack = false; cfg.FarmUseRoute = true; cfg.FarmRouteName = "short";
+    cfg.RouteBackAndForth = true; cfg.FarmDetect = 40; cfg.FarmMaxKills = 2; cfg.FarmCallTrusts = false; cfg.FarmRestBelow = 0;
+    RunJob(new FarmJob(s, cfg), 180);
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
 if (scenario == "trustroute")
 {
     Console.WriteLine("== T1. Record a short route on map 1 (0,0) -> (30,0)");

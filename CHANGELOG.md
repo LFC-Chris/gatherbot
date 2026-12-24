@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.2
+- Fixed: farming on a route could stop with "Zoned or warped unexpectedly" after chasing a monster more than about 20 yalms from the route. The warp check compared your position after the fight with where you left the route. It now keeps your position up to date during fights too.
+
 ## 1.6.1
 - Fixed: the Farming tab's job ability list also showed job traits (passive ones like Double Attack). It now only lists abilities you can actually use. The fix is in the gbbridge addon, which updates itself when it connects.
 

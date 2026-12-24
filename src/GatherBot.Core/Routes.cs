@@ -220,9 +220,20 @@ public sealed class RouteFollower
         return null;
     }
 
+    /// <summary>
+    /// Keeps the last known position current while the job does something else (e.g. chasing a monster),
+    /// so walking back to the route afterwards isn't mistaken for a warp. Call it on ticks that skip Guard.
+    /// </summary>
+    public void Track()
+    {
+        var s = G.State;
+        if (!s.Zoning && G.Now - s.ReceivedAt <= 1.0) lastState = s;
+    }
+
     /// <summary>After a detour (working a point), rejoin at the nearest waypoint on the same stretch of map.</summary>
     public void Rejoin(double now)
     {
+        Track();
         int i = NearestWaypoint(out _, Route.SegmentOf(Waypoint));
         if (i >= 0) Waypoint = i;
         lastDist = null; progressAt = now;

@@ -43,6 +43,7 @@ local ents = {
     [81] = { name = 'Forest Hare', x = 515, y = -5, z = 0, st = 0, sid = 0x01000081, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 10 },
     [82] = { name = 'Bumblebee',   x = 35,  y = 4,  z = 0, st = 0, sid = 0x01000082, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 10 },
     [83] = { name = 'Goblin Thug', x = 45,  y = 8,  z = 0, st = 0, sid = 0x01000083, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 5, aggro = 9, hits = 8 },
+    [85] = { name = 'Forest Hare', x = 5,   y = -35, z = 0, st = 0, sid = 0x01000085, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 10 },
     [84] = { name = 'Forest Hare', x = 10,  y = 6,  z = 0, st = 1, sid = 0x01000084, mob = true, hp = 70, claim = 0x9999, tgt = 0, dmg = 10 },
 };
 for _, e in pairs(ents) do e.home = { e.x, e.y }; end

@@ -131,6 +131,7 @@ public sealed class FarmJob : Job
             var guard = follow.Guard(now);
             if (guard != null) { StatusText = follow.StatusText; return guard.Value; }
         }
+        else follow?.Track();   // chasing/fighting moves us around; keep the warp check's position current
         if (now < WaitUntil) return TickResult.None;
         var s = G.State;
         abilities.Observe(now);
