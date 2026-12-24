@@ -71,6 +71,34 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
+if (scenario == "digroute")
+{
+    Console.WriteLine("== D1. Mount up and record a route across the zone line (map 1 -> map 2)");
+    s.Command("/mount chocobo");
+    Thread.Sleep(500);
+    Console.WriteLine("   start recording: " + (s.StartRecording("digpath") ?? "ok"));
+    WalkTo(58, 0);
+    WalkThroughZoneLine(+1);
+    WalkTo(530, 0);
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out var dr) ?? $"saved {dr.Points.Count} waypoints, transitions at [{string.Join(",", dr.Transitions)}]"));
+    Flush();
+
+    Console.WriteLine("== D2. Back to map 1, then dig along the route (cooldown 4 s for the test, 6 yalms apart, 10 digs)");
+    WalkTo(500, 0);
+    WalkThroughZoneLine(-1);
+    WalkTo(5, 0);
+    cfg.DigUseRoute = true; cfg.DigRouteName = "digpath"; cfg.DigCooldown = 4; cfg.DigStep = 6; cfg.DigMax = 10;
+    RunJob(new DigJob(s, cfg), 240);
+    Console.WriteLine($"   ended at ({s.State.X:0}, {s.State.Y:0})");
+
+    Console.WriteLine("== D3. Random roaming still works (3 digs)");
+    cfg.DigUseRoute = false; cfg.DigMax = 3;
+    RunJob(new DigJob(s, cfg), 60);
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
 if (scenario == "zone")
 {
     Console.WriteLine("== Z1. Record a route across a zone line (map 1 -> map 2)");

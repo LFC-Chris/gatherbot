@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+- Chocobo digging can ride a saved route between digs instead of roaming randomly: tick "Ride a saved route between digs" on the Chocobo Dig tab and pick a route. It digs every 6+ yalms along the route, crosses any zone lines in it, and loops or goes back and forth like the Routes tab.
+- Routes and route digging now share the same route-following code, so both behave the same way at zone lines and when stuck.
+
 ## 1.2.0
 - GatherBot now updates itself: it checks this repo's releases at startup and every 6 hours, and an "Install" button appears in the bottom bar when there's a new version.
 - The gbbridge addon updates itself too: when an older bridge connects, the app replaces it and reloads it in game.

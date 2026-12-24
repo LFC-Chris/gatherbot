@@ -37,6 +37,9 @@ public sealed class BotSettings
     public double DigStep { get; set; } = 6.0;
     public double DigRadius { get; set; } = 25.0;
     public int DigMax { get; set; } = 100;
+    /// <summary>Ride a saved route between digs instead of roaming randomly around the start spot.</summary>
+    public bool DigUseRoute { get; set; } = false;
+    public string DigRouteName { get; set; } = "";
 
     // Crafting
     public string CraftCrystal { get; set; } = "Wind Crystal";

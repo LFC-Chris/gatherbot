@@ -3,6 +3,8 @@ namespace GatherBot.Core;
 /// <summary>
 /// Chocobo digging. LSB: mounted + Gysahl Greens, 15 s cooldown at rank 0, must be 5+ yalms from the
 /// last dig, daily limit DIG_FATIGUE (default 100). Loop: dig, ride to a fresh spot, wait, dig.
+/// The fresh spot is either a random point near where you started, or the next stretch of a saved
+/// route (DigUseRoute), which keeps you on paths you know are clear and can cross zone lines.
 /// </summary>
 public sealed class DigJob : Job
 {
@@ -11,18 +13,40 @@ public sealed class DigJob : Job
     private string state = "dig";
     private double lastDig, moveStart;
     private (double X, double Y, double Z) anchor, lastSpot, waypoint;
+    private readonly bool useRoute;
+    private readonly string routeName;
+    private RouteFollower follow;
 
-    public DigJob(IGame game, BotSettings cfg) : base(game, cfg) { }
+    public DigJob(IGame game, BotSettings cfg) : base(game, cfg)
+    {
+        useRoute = cfg.DigUseRoute;
+        routeName = cfg.DigRouteName;
+    }
 
     public override string Name => "dig";
-    public override string Describe() => "chocobo digging";
+    public override bool HandlesZoning => useRoute;
+    public override string Describe() => useRoute ? $"chocobo digging along route \"{routeName}\"" : "chocobo digging";
     public override IEnumerable<string> WatchItems => new[] { Greens };
-    public override string StatsText() => $"Digs {Digs} | Found {Found} | Nothing {Nothing}";
+    public override string StatsText()
+    {
+        var s = $"Digs {Digs} | Found {Found} | Nothing {Nothing}";
+        if (follow != null) s += $" | Laps {follow.Laps} | Zone lines {follow.Crossings}";
+        return s;
+    }
 
     public override string Start()
     {
         if (G.State.Status != 5) return "Mount your chocobo first.";
         if (G.State.ItemCount(Greens) <= 0) return "You have no Gysahl Greens.";
+        if (useRoute)
+        {
+            if (string.IsNullOrWhiteSpace(routeName)) return "Pick a route on the Chocobo Dig tab.";
+            var route = RouteStore.Load(routeName, out var err);
+            if (route == null) return err;
+            follow = new RouteFollower(G, Cfg, route, maxLaps: 0);   // digging stops on its own limits
+            var why = follow.Start(Cfg.RouteBackAndForth);
+            if (why != null) return why;
+        }
         anchor = (G.State.X, G.State.Y, G.State.Z);
         state = "dig";
         return null;
@@ -37,6 +61,12 @@ public sealed class DigJob : Job
 
     public override TickResult Tick(double now)
     {
+        // On a route, zone-line crossings come first (status is unreliable while the next map loads).
+        if (follow != null)
+        {
+            var guard = follow.Guard(now);
+            if (guard != null) { StatusText = follow.StatusText; return guard.Value; }
+        }
         if (now < WaitUntil) return TickResult.None;
         var s = G.State;
         if (s.Status != 5) { G.StopRunning(); return TickResult.Stop("You are no longer on a chocobo."); }
@@ -60,12 +90,20 @@ public sealed class DigJob : Job
             case "settle":
                 waypoint = NewWaypoint();
                 moveStart = now;
+                follow?.ResetProgress(now);   // we stood still to dig; don't count that as stuck
                 state = "move";
                 break;
 
             case "move":
                 double moved = Util.Dist(s.X, s.Y, s.Z, lastSpot.X, lastSpot.Y, lastSpot.Z);
                 if (moved >= Cfg.DigStep) { G.StopRunning(); state = "cooldown"; break; }
+                if (follow != null)
+                {
+                    var res = follow.Step(now);
+                    StatusText = $"Riding the route to a fresh spot ({moved:0.0} / {Cfg.DigStep:0.0} yalms) - {follow.StatusText}";
+                    if (res.Action != TickAction.None) return res;
+                    break;
+                }
                 if (G.DistanceTo(waypoint.X, waypoint.Y, waypoint.Z) < 1.5 || now - moveStart > 4.0)
                 {
                     waypoint = NewWaypoint();

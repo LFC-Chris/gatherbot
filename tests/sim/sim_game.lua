@@ -47,7 +47,10 @@ local inv = {
     [4] = { Id = 1021, Count = 2, Flags = 0 },
     [5] = { Id = 4097, Count = 3, Flags = 0 },
     [6] = { Id = 688, Count = 3, Flags = 0 },
+    [7] = { Id = 4545, Count = 20, Flags = 0 },   -- Gysahl Greens
 };
+local last_dig = nil;
+local dig_count = 0;
 local run = { on = false, dx = 0, dy = 0, dz = 0 };
 local timers = {};   -- { at, fn }
 local function after(secs, fn) table.insert(timers, { at = now() + secs, fn = fn }); end
@@ -119,7 +122,19 @@ AshitaCore = {
     GetChatManager = function () return {
         QueueCommand = function (_, _, c)
             print('  [game] command ' .. c);
-            if (c == '/fish') then
+            if (c == '/mount chocobo') then
+                ents[1].st = 5;
+            elseif (c == '/dig') then
+                local me = ents[1];
+                local d = last_dig and math.sqrt((me.x - last_dig.x) ^ 2 + (me.y - last_dig.y) ^ 2) or -1;
+                dig_count = dig_count + 1;
+                print(('  [game] DIG #%d at (%.1f, %.1f), %.1f yalms from the last dig%s'):fmt(dig_count, me.x, me.y, d,
+                    (me.st ~= 5) and ' [NOT MOUNTED]' or ''));
+                last_dig = { x = me.x, y = me.y };
+                after(1.0, function ()
+                    if (dig_count % 2 == 0) then say('Obtained: Bird Feather.'); else say('You dig and you dig, but find nothing.'); end
+                end);
+            elseif (c == '/fish') then
                 ents[1].st = 56;
                 after(2.5, function ()
                     fishing_key = 0xBEEF1234;

@@ -26,7 +26,7 @@ Select a character on the left, choose a tab, and click Start. The Stop button, 
 | **Gathering** | Finds the nearest Mining, Logging, Excavation or Harvesting Point, runs to it, and trades the tool (LSB gathers by trade). |
 | **Routes** | Record a path, then run it on a loop. The bot leaves the route for any enabled point within the detect radius, works it, and comes back. |
 | **Fishing** | Equip a rod and bait and face the water. It casts, lands the fish when one bites, and recasts. |
-| **Chocobo Dig** | While mounted with Gysahl Greens, it digs, rides 6+ yalms to a fresh spot, waits out the cooldown, and digs again. |
+| **Chocobo Dig** | While mounted with Gysahl Greens, it digs, rides 6+ yalms to a fresh spot, waits out the cooldown, and digs again. Fresh spots are either random points near where you started, or the next stretch of a saved route (tick "Ride a saved route between digs"). |
 | **Crafting** | Enter a crystal and ingredients (`Bronze Ingot, Copper Ingot x2`). It repeats the synth every 15+ seconds. |
 | **Options** | Safety stops, a time limit, random extra delay, and the port. |
 

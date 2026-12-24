@@ -244,7 +244,29 @@ public sealed class MainForm : Form
         Note(g, "Ride a chocobo in a dig zone with Gysahl Greens in your inventory.");
         Row(g, "Dig cooldown (s)", Num(cfg.DigCooldown, 3, 30, 1, v => cfg.DigCooldown = v));
         Row(g, "Distance between digs (yalms)", Num(cfg.DigStep, 5, 20, 1, v => cfg.DigStep = v));
-        Row(g, "Roam radius from start (yalms)", Num(cfg.DigRadius, 8, 80, 0, v => cfg.DigRadius = v));
+
+        // Where to ride between digs: randomly around the start spot, or along a saved route.
+        var roam = Num(cfg.DigRadius, 8, 80, 0, v => cfg.DigRadius = v);
+        var routes = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        void FillRoutes()
+        {
+            var keep = cfg.DigRouteName;
+            routes.Items.Clear();
+            foreach (var n in RouteStore.List()) routes.Items.Add(n);
+            if (keep != "" && routes.Items.Contains(keep)) routes.SelectedItem = keep;
+        }
+        FillRoutes();
+        routes.DropDown += (_, _) => FillRoutes();
+        routes.SelectedIndexChanged += (_, _) => { if (routes.SelectedItem is string n) cfg.DigRouteName = n; };
+        var useRoute = Check("Ride a saved route between digs (instead of roaming randomly)", cfg.DigUseRoute, v => cfg.DigUseRoute = v);
+        void UpdateMode() { routes.Enabled = useRoute.Checked; roam.Enabled = !useRoute.Checked; }
+        useRoute.CheckedChanged += (_, _) => UpdateMode();
+        UpdateMode();
+
+        Row(g, null, useRoute);
+        Row(g, "Route", routes);
+        Note(g, "Record routes on the Routes tab (riding your chocobo works too). Zone lines in the route are crossed; loop / back-and-forth comes from the Routes tab.");
+        Row(g, "Roam radius from start (yalms)", roam);
         Row(g, "Max digs (0 = no limit)", Num(cfg.DigMax, 0, 1000, 0, v => cfg.DigMax = (int)v));
         Row(g, null, StartButton("Start digging", s => new DigJob(s, cfg)));
         return page;

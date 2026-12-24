@@ -149,27 +149,241 @@ public sealed class RouteRecorder
 }
 
 /// <summary>
-/// Runs a recorded route on a loop. When a HELM point of an enabled type (and you have its tool)
-/// comes within the detect radius, it works that point with a single-point HelmJob, then rejoins the
-/// route at the nearest waypoint on the same stretch of map. Zone lines / map changes recorded in the
-/// route are crossed by running into them from the side they were recorded on.
+/// Moves a character along a recorded route: waypoint to waypoint, loop or back-and-forth, crossing
+/// recorded zone lines / map changes, with stuck detection. Used by RouteJob (gathering) and DigJob
+/// (digging along a route).
+///
+/// Call <see cref="Guard"/> first on every tick: while a zone line is being crossed (or the game is
+/// loading) it handles the tick and returns a result; otherwise it returns null and the job can do its
+/// own work, calling <see cref="Step"/> whenever it wants to move.
 /// </summary>
-public sealed class RouteJob : Job
+public sealed class RouteFollower
 {
     private const double JumpDistance = 20.0;
-    private readonly string routeName;
-    private Route route;
-    private int wp, dir = 1, laps, stuckCount, crossFrom, advancedThisLap;
+    private readonly IGame G;
+    private readonly BotSettings cfg;
+    private readonly int maxLaps;
+    private int dir = 1, stuckCount, crossFrom, advancedThisLap;
     private bool backAndForth;
     private double? lastDist;
     private double progressAt, crossStart, settleUntil;
     private double[] pushDir;
     private string state = "follow";   // follow | cross | zoning
     private GameState lastState;
+
+    public Route Route { get; }
+    public int Waypoint { get; private set; }
+    public int Laps { get; private set; }
+    public int Crossings { get; private set; }
+    public string StatusText { get; private set; } = "";
+    /// <summary>True while going through a zone line or waiting for the next map to load.</summary>
+    public bool Crossing => state != "follow";
+
+    public RouteFollower(IGame game, BotSettings cfg, Route route, int maxLaps)
+    {
+        G = game; this.cfg = cfg; Route = route; this.maxLaps = maxLaps;
+    }
+
+    /// <summary>Nearest waypoint in the current zone, optionally limited to one map segment.</summary>
+    public int NearestWaypoint(out double dist, int? segment = null)
+    {
+        var st = G.State;
+        int best = -1; dist = double.MaxValue;
+        for (int i = 0; i < Route.Points.Count; i++)
+        {
+            if (Route.ZoneOf(i) != st.Zone) continue;
+            if (segment != null && Route.SegmentOf(i) != segment) continue;
+            var p = Route.Points[i];
+            double d = Util.Dist(st.X, st.Y, st.Z, p[0], p[1], p[2]);
+            if (d < dist) { dist = d; best = i; }
+        }
+        return best;
+    }
+
+    /// <summary>Picks the starting waypoint. Returns null, or the reason it can't start.</summary>
+    public string Start(bool backAndForthWanted)
+    {
+        if (Route.Points.Count < 2) return "Route needs at least 2 waypoints.";
+        int i = NearestWaypoint(out var d);
+        if (i < 0) return $"Route \"{Route.Name}\" doesn't pass through this zone (zone {G.State.Zone}).";
+        if (d > cfg.RouteMaxStart) return $"You are {d:0} yalms from the route; get closer first.";
+
+        backAndForth = backAndForthWanted;
+        int last = Route.Points.Count - 1;
+        if (!backAndForth && (Route.SegmentOf(last) != Route.SegmentOf(0) || Route.ZoneOf(last) != Route.ZoneOf(0)))
+        {
+            backAndForth = true;
+            G.Log("This route ends on a different map than it starts, so it can't loop straight back. Running it back and forth instead.");
+        }
+        Waypoint = i; dir = 1; state = "follow";
+        lastDist = null; progressAt = G.Now; lastState = G.State;
+        return null;
+    }
+
+    /// <summary>After a detour (working a point), rejoin at the nearest waypoint on the same stretch of map.</summary>
+    public void Rejoin(double now)
+    {
+        int i = NearestWaypoint(out _, Route.SegmentOf(Waypoint));
+        if (i >= 0) Waypoint = i;
+        lastDist = null; progressAt = now;
+    }
+
+    /// <summary>Restart stuck detection (call after pausing in place, e.g. while digging).</summary>
+    public void ResetProgress(double now) { lastDist = null; progressAt = now; }
+
+    /// <summary>True if going from waypoint a to the adjacent waypoint b means passing a zone line.</summary>
+    private bool Crosses(int a, int b) => b == a + 1 ? Route.IsTransition(b) : b == a - 1 ? Route.IsTransition(a) : false;
+
+    private bool Advance(double now)
+    {
+        int n = Route.Points.Count, from = Waypoint, next = Waypoint + dir;
+        advancedThisLap++;
+        if (next >= n || next < 0)
+        {
+            // Only count a lap once we've covered at least half the route (starting right at the end
+            // of a route shouldn't count as a finished lap).
+            if (advancedThisLap >= Math.Max(2, n / 2))
+            {
+                Laps++;
+                advancedThisLap = 0;
+                if (maxLaps > 0 && Laps >= maxLaps) return false;
+            }
+            if (backAndForth) { dir = -dir; next = Waypoint + dir; }
+            else next = next >= n ? 0 : n - 1;
+        }
+        Waypoint = next; lastDist = null; progressAt = now;
+
+        if (Crosses(from, next))
+        {
+            // Run on through the zone line in the direction we were travelling when we reached it:
+            // from the waypoint before `from` (in travel direction) toward `from`.
+            int before = from - (next - from);
+            var p = Route.Points[from];
+            double[] dv;
+            if (before >= 0 && before < n && Route.SegmentOf(before) == Route.SegmentOf(from))
+            {
+                var q = Route.Points[before];
+                dv = new[] { p[0] - q[0], p[1] - q[1], p[2] - q[2] };
+            }
+            else
+            {
+                dv = new[] { p[0] - G.State.X, p[1] - G.State.Y, p[2] - G.State.Z };
+            }
+            double len = Math.Sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]);
+            pushDir = len > 0.01 ? new[] { dv[0] / len, dv[1] / len, dv[2] / len } : new double[] { 1, 0, 0 };
+            crossFrom = from;
+            crossStart = now;
+            state = "cross";
+        }
+        return true;
+    }
+
+    private bool Jumped(GameState s) =>
+        lastState != null && (s.Zone != lastState.Zone || Util.Dist(s.X, s.Y, s.Z, lastState.X, lastState.Y, lastState.Z) > JumpDistance);
+
+    /// <summary>
+    /// Handles zone-line crossings and loading screens. Returns a result when it has handled this
+    /// tick (the job should return it as-is), or null when the job is free to act.
+    /// </summary>
+    public TickResult? Guard(double now)
+    {
+        var s = G.State;
+        // The game may stop sending updates while it loads the next map.
+        bool stale = now - s.ReceivedAt > 1.0;
+        bool loading = s.Zoning || stale;
+        bool jumped = !loading && Jumped(s);
+        if (!loading) lastState = s;
+
+        if (state == "cross")
+        {
+            if (loading || jumped)
+            {
+                G.StopRunning();
+                state = "zoning";
+                settleUntil = loading ? 0 : now + 1.5;
+                StatusText = "Changing maps...";
+                return TickResult.None;
+            }
+            if (now - crossStart > 10)
+            {
+                G.StopRunning();
+                return TickResult.Stop($"Couldn't get through the zone line at waypoint {crossFrom + 1}.");
+            }
+            G.RunTowards(s.X + pushDir[0] * 10, s.Y + pushDir[1] * 10, s.Z + pushDir[2] * 10);
+            StatusText = $"Heading through the zone line at waypoint {crossFrom + 1}...";
+            return TickResult.None;
+        }
+
+        if (state == "zoning")
+        {
+            if (loading) { settleUntil = 0; StatusText = "Changing maps..."; return TickResult.None; }
+            if (settleUntil == 0) { settleUntil = now + 1.5; return TickResult.None; }
+            if (now < settleUntil) return TickResult.None;
+            Crossings++;
+            if (Route.ZoneOf(Waypoint) != s.Zone)
+                return TickResult.Stop($"Ended up in zone {s.Zone}, but the route expected zone {Route.ZoneOf(Waypoint)}.");
+            var w = Route.Points[Waypoint];
+            if (G.DistanceTo(w[0], w[1], w[2]) > 30)
+            {
+                // Arrived somewhere else on the map: rejoin at the nearest waypoint on this map.
+                int i = NearestWaypoint(out var nd);
+                if (i < 0 || nd > cfg.RouteMaxStart) return TickResult.Stop("Went through the zone line but ended up away from the route.");
+                Waypoint = i;
+            }
+            state = "follow";
+            lastDist = null; progressAt = now;
+            return TickResult.None;
+        }
+
+        if (stale && !s.Zoning) return TickResult.None;   // brief hiccup; the session pauses if it lasts
+        if (s.Zoning || jumped)
+        {
+            G.StopRunning();
+            return TickResult.Stop("Zoned or warped unexpectedly.");
+        }
+        return null;
+    }
+
+    /// <summary>Moves one step along the route (run toward the current waypoint, advance when reached).</summary>
+    public TickResult Step(double now)
+    {
+        var p = Route.Points[Waypoint];
+        double dist = G.DistanceTo(p[0], p[1], p[2]);
+        if (dist <= cfg.RouteReach)
+        {
+            stuckCount = 0;
+            if (!Advance(now)) { G.StopRunning(); return TickResult.Stop($"Finished {Laps} laps."); }
+            return TickResult.None;
+        }
+
+        if (lastDist == null || dist < lastDist - 1.0) { lastDist = dist; progressAt = now; }
+        else if (now - progressAt > 4.0)
+        {
+            if (++stuckCount >= 3) { G.StopRunning(); return TickResult.Stop($"Stuck near waypoint {Waypoint + 1}."); }
+            G.Log($"Stuck going to waypoint {Waypoint + 1}; trying the next one.");
+            if (!Advance(now)) { G.StopRunning(); return TickResult.Stop($"Finished {Laps} laps."); }
+            return TickResult.None;
+        }
+
+        G.RunTowards(p[0], p[1], p[2]);
+        StatusText = $"Waypoint {Waypoint + 1}/{Route.Points.Count} (lap {Laps + 1})";
+        return TickResult.None;
+    }
+}
+
+/// <summary>
+/// Runs a recorded route on a loop. When a HELM point of an enabled type (and you have its tool)
+/// comes within the detect radius, it works that point with a single-point HelmJob, then rejoins the
+/// route at the nearest waypoint on the same stretch of map.
+/// </summary>
+public sealed class RouteJob : Job
+{
+    private readonly string routeName;
+    private RouteFollower follow;
     private HelmJob sub;
     private readonly List<(int Index, double X, double Y, double Z, double Until)> done = new();
     private readonly HashSet<string> warnedTool = new();
-    public int Points, Attempts, Success, Fail, Broke, Crossings;
+    public int Points, Attempts, Success, Fail, Broke;
 
     public RouteJob(IGame game, BotSettings cfg, string routeName) : base(game, cfg) { this.routeName = routeName; }
 
@@ -177,6 +391,7 @@ public sealed class RouteJob : Job
     public override bool HandlesZoning => true;
     public override string Describe()
     {
+        var route = follow?.Route;
         if (route == null) return $"route \"{routeName}\"";
         var t = route.TransitionCount > 0 ? $", {route.TransitionCount} zone line{(route.TransitionCount == 1 ? "" : "s")}" : "";
         return $"route \"{routeName}\" ({route.Points.Count} waypoints{t})";
@@ -188,44 +403,15 @@ public sealed class RouteJob : Job
     {
         int a = Attempts, s = Success, f = Fail, b = Broke;
         if (sub != null) { a += sub.Attempts; s += sub.Success; f += sub.Fail; b += sub.Broke; }
-        return $"Laps {laps} | Points {Points} | Attempts {a} | Success {s} | Fail {f} | Tools broken {b} | Zone lines {Crossings}";
-    }
-
-    /// <summary>Nearest waypoint in the current zone, optionally limited to one map segment.</summary>
-    private int NearestWaypoint(out double dist, int? segment = null)
-    {
-        var st = G.State;
-        int best = -1; dist = double.MaxValue;
-        for (int i = 0; i < route.Points.Count; i++)
-        {
-            if (route.ZoneOf(i) != st.Zone) continue;
-            if (segment != null && route.SegmentOf(i) != segment) continue;
-            var p = route.Points[i];
-            double d = Util.Dist(st.X, st.Y, st.Z, p[0], p[1], p[2]);
-            if (d < dist) { dist = d; best = i; }
-        }
-        return best;
+        return $"Laps {follow?.Laps ?? 0} | Points {Points} | Attempts {a} | Success {s} | Fail {f} | Tools broken {b} | Zone lines {follow?.Crossings ?? 0}";
     }
 
     public override string Start()
     {
-        route = RouteStore.Load(routeName, out var err);
+        var route = RouteStore.Load(routeName, out var err);
         if (route == null) return err;
-        if (route.Points.Count < 2) return "Route needs at least 2 waypoints.";
-        int i = NearestWaypoint(out var d);
-        if (i < 0) return $"Route \"{routeName}\" doesn't pass through this zone (zone {G.State.Zone}).";
-        if (d > Cfg.RouteMaxStart) return $"You are {d:0} yalms from the route; walk closer first.";
-
-        backAndForth = Cfg.RouteBackAndForth;
-        int last = route.Points.Count - 1;
-        if (!backAndForth && (route.SegmentOf(last) != route.SegmentOf(0) || route.ZoneOf(last) != route.ZoneOf(0)))
-        {
-            backAndForth = true;
-            G.Log("This route ends on a different map than it starts, so it can't loop straight back. Running it back and forth instead.");
-        }
-        wp = i; dir = 1; state = "follow";
-        lastDist = null; progressAt = G.Now; lastState = G.State;
-        return null;
+        follow = new RouteFollower(G, Cfg, route, Cfg.RouteMaxLaps);
+        return follow.Start(Cfg.RouteBackAndForth);
     }
 
     public override void Stop()
@@ -260,115 +446,10 @@ public sealed class RouteJob : Job
         return (best, bestKind);
     }
 
-    /// <summary>True if going from waypoint a to the adjacent waypoint b means passing a zone line.</summary>
-    private bool Crosses(int a, int b) => b == a + 1 ? route.IsTransition(b) : b == a - 1 ? route.IsTransition(a) : false;
-
-    private bool Advance(double now)
-    {
-        int n = route.Points.Count, from = wp, next = wp + dir;
-        advancedThisLap++;
-        if (next >= n || next < 0)
-        {
-            // Only count a lap once we've covered at least half the route (starting right at the end
-            // of a route shouldn't count as a finished lap).
-            if (advancedThisLap >= Math.Max(2, n / 2))
-            {
-                laps++;
-                advancedThisLap = 0;
-                if (Cfg.RouteMaxLaps > 0 && laps >= Cfg.RouteMaxLaps) return false;
-            }
-            if (backAndForth) { dir = -dir; next = wp + dir; }
-            else next = next >= n ? 0 : n - 1;
-        }
-        wp = next; lastDist = null; progressAt = now;
-
-        if (Crosses(from, next))
-        {
-            // Run on through the zone line in the direction we were travelling when we reached it:
-            // from the waypoint before `from` (in travel direction) toward `from`.
-            int before = from - (next - from);
-            var p = route.Points[from];
-            double[] dv;
-            if (before >= 0 && before < n && route.SegmentOf(before) == route.SegmentOf(from))
-            {
-                var q = route.Points[before];
-                dv = new[] { p[0] - q[0], p[1] - q[1], p[2] - q[2] };
-            }
-            else
-            {
-                dv = new[] { p[0] - G.State.X, p[1] - G.State.Y, p[2] - G.State.Z };
-            }
-            double len = Math.Sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]);
-            pushDir = len > 0.01 ? new[] { dv[0] / len, dv[1] / len, dv[2] / len } : new double[] { 1, 0, 0 };
-            crossFrom = from;
-            crossStart = now;
-            state = "cross";
-        }
-        return true;
-    }
-
-    private bool Jumped(GameState s) =>
-        lastState != null && (s.Zone != lastState.Zone || Util.Dist(s.X, s.Y, s.Z, lastState.X, lastState.Y, lastState.Z) > JumpDistance);
-
     public override TickResult Tick(double now)
     {
-        var s = G.State;
-        // The game may stop sending updates while it loads the next map.
-        bool stale = now - s.ReceivedAt > 1.0;
-        bool loading = s.Zoning || stale;
-        bool jumped = !loading && Jumped(s);
-        if (!loading) lastState = s;
-
-        // ---- Crossing a zone line / map change ----
-        if (state == "cross")
-        {
-            if (loading || jumped)
-            {
-                G.StopRunning();
-                state = "zoning";
-                settleUntil = loading ? 0 : now + 1.5;
-                StatusText = "Changing maps...";
-                return TickResult.None;
-            }
-            if (now - crossStart > 10)
-            {
-                G.StopRunning();
-                return TickResult.Stop($"Couldn't get through the zone line at waypoint {crossFrom + 1}.");
-            }
-            var me = G.State;
-            G.RunTowards(me.X + pushDir[0] * 10, me.Y + pushDir[1] * 10, me.Z + pushDir[2] * 10);
-            StatusText = $"Heading through the zone line at waypoint {crossFrom + 1}...";
-            return TickResult.None;
-        }
-
-        if (state == "zoning")
-        {
-            if (loading) { settleUntil = 0; StatusText = "Changing maps..."; return TickResult.None; }
-            if (settleUntil == 0) { settleUntil = now + 1.5; return TickResult.None; }
-            if (now < settleUntil) return TickResult.None;
-            Crossings++;
-            if (route.ZoneOf(wp) != s.Zone)
-                return TickResult.Stop($"Ended up in zone {s.Zone}, but the route expected zone {route.ZoneOf(wp)}.");
-            double d = G.DistanceTo(route.Points[wp][0], route.Points[wp][1], route.Points[wp][2]);
-            if (d > 30)
-            {
-                // Arrived somewhere else on the map: rejoin at the nearest waypoint on this map.
-                int i = NearestWaypoint(out var nd);
-                if (i < 0 || nd > Cfg.RouteMaxStart) return TickResult.Stop("Went through the zone line but ended up away from the route.");
-                wp = i;
-            }
-            state = "follow";
-            lastDist = null; progressAt = now;
-            return TickResult.None;
-        }
-
-        // ---- Following ----
-        if (stale && !s.Zoning) return TickResult.None;   // brief hiccup; the session pauses if it lasts
-        if (s.Zoning || jumped)
-        {
-            G.StopRunning();
-            return TickResult.Stop("Zoned or warped unexpectedly.");
-        }
+        var guard = follow.Guard(now);
+        if (guard != null) { StatusText = follow.StatusText; return guard.Value; }
 
         if (now < WaitUntil) return TickResult.None;
 
@@ -389,10 +470,7 @@ public sealed class RouteJob : Job
                 }
                 G.Log($"Done with {sub.PointName} ({r.Reason ?? "finished"}). Back to the route.");
                 sub = null;
-                // Rejoin on the same stretch of map so we don't pick a waypoint on a floor above/below.
-                int i = NearestWaypoint(out _, route.SegmentOf(wp));
-                if (i >= 0) wp = i;
-                lastDist = null; progressAt = now;
+                follow.Rejoin(now);
             }
             return TickResult.None;
         }
@@ -407,27 +485,9 @@ public sealed class RouteJob : Job
             return TickResult.None;
         }
 
-        var p = route.Points[wp];
-        double dist = G.DistanceTo(p[0], p[1], p[2]);
-        if (dist <= Cfg.RouteReach)
-        {
-            stuckCount = 0;
-            if (!Advance(now)) { G.StopRunning(); return TickResult.Stop($"Finished {laps} laps."); }
-            return TickResult.None;
-        }
-
-        if (lastDist == null || dist < lastDist - 1.0) { lastDist = dist; progressAt = now; }
-        else if (now - progressAt > 4.0)
-        {
-            if (++stuckCount >= 3) { G.StopRunning(); return TickResult.Stop($"Stuck near waypoint {wp + 1}."); }
-            G.Log($"Stuck going to waypoint {wp + 1}; trying the next one.");
-            if (!Advance(now)) { G.StopRunning(); return TickResult.Stop($"Finished {laps} laps."); }
-            return TickResult.None;
-        }
-
-        G.RunTowards(p[0], p[1], p[2]);
-        StatusText = $"Waypoint {wp + 1}/{route.Points.Count} (lap {laps + 1})";
-        return TickResult.None;
+        var res = follow.Step(now);
+        StatusText = follow.StatusText;
+        return res;
     }
 
     public override void OnText(string msg) => sub?.OnText(msg);
