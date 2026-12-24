@@ -285,6 +285,8 @@ end
 -- The job abilities this character has right now (main + support job), with what the app needs to
 -- use them: exact name, recast timer, TP cost and whether they target an enemy.
 -- Job abilities live at ids 0x200+ in the game's ability data (below that are weapon skills).
+-- HasAbility() is also true for job traits (passive, e.g. Double Attack); those have no valid targets,
+-- so only entries that can be used on something (self, party, enemy...) are kept.
 function handlers.abilities()
     local player = mm():GetPlayer();
     local res = AshitaCore:GetResourceManager();
@@ -292,7 +294,7 @@ function handlers.abilities()
     if (player:HasAbilityData()) then
         for id = 0x200, 0x7FF do
             local a = res:GetAbilityById(id);
-            if (a ~= nil and player:HasAbility(id)) then
+            if (a ~= nil and player:HasAbility(id) and (a.Targets or 0) ~= 0) then
                 local name = a.Name and a.Name[1] or '';
                 if (name ~= '') then
                     table.insert(list, {

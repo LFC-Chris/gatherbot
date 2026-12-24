@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.1
+- Fixed: the Farming tab's job ability list also showed job traits (passive ones like Double Attack). It now only lists abilities you can actually use. The fix is in the gbbridge addon, which updates itself when it connects.
+
 ## 1.6.0
 - Farming: a **job ability checklist**. It lists the abilities your character has right now (main and support job), with the exact names from the game, and refreshes when you change jobs. Tick the ones to use: during fights the bot uses them whenever their recast is ready and you have the TP. Self-buffs like Berserk go on you, and ones like Provoke go on the monster.
   - Sambas and waltzes stay in the Dancer section, which has smarter rules for them.

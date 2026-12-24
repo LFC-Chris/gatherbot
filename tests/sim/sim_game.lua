@@ -57,6 +57,9 @@ local abilities = {
     [0x212] = { Name = { 'Provoke' },        RecastTimerId = 5,   Targets = 0x20, TPCost = 0 },
     [0x213] = { Name = { 'Drain Samba II' }, RecastTimerId = 216, Targets = 0x01, TPCost = 250 },
     [0x214] = { Name = { 'Broken Thing' },   RecastTimerId = 99,  Targets = 0x01, TPCost = 0 },
+    -- Job traits show up through HasAbility() too, but have no targets: these must not be listed.
+    [0x260] = { Name = { 'Double Attack' },  RecastTimerId = 0,   Targets = 0x00, TPCost = 0 },
+    [0x261] = { Name = { 'Resist Virus' },   RecastTimerId = 0,   Targets = 0x00, TPCost = 0 },
 };
 local function buff_list()
     local out = {};
