@@ -285,13 +285,16 @@ public sealed class MainForm : Form
         {
             if (fillingAbilities) return;
             var name = lstAbilities.Items[e.Index].ToString();
-            cfg.FarmAbilities.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
-            if (e.NewValue == CheckState.Checked) cfg.FarmAbilities.Add(name);
+            // Build a new list and swap it in: the bot reads this list on another thread mid-fight.
+            var list = cfg.FarmAbilities.Where(n => !string.Equals(n, name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (e.NewValue == CheckState.Checked) list.Add(name);
+            cfg.FarmAbilities = list;
         };
         btnAbRefresh.Click += (_, _) => { Selected()?.RequestAbilities(); shownAbilitiesKey = null; };
         btnAbNone.Click += (_, _) =>
         {
-            foreach (var item in lstAbilities.Items) cfg.FarmAbilities.RemoveAll(n => string.Equals(n, item.ToString(), StringComparison.OrdinalIgnoreCase));
+            var shown = lstAbilities.Items.Cast<object>().Select(i => i.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            cfg.FarmAbilities = cfg.FarmAbilities.Where(n => !shown.Contains(n)).ToList();
             shownAbilitiesKey = null;
         };
 

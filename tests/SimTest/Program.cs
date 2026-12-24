@@ -71,6 +71,36 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
+if (scenario == "long")
+{
+    Console.WriteLine("== L1. Record the short route, then farm on it for 8 minutes with everything on");
+    Console.WriteLine("   start recording: " + (s.StartRecording("short") ?? "ok"));
+    WalkTo(30, 0);
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out _) ?? "ok"));
+    WalkTo(1, 0);
+    Thread.Sleep(1500);
+    cfg.FarmTargets = "Forest Hare"; cfg.FarmFightBack = true; cfg.FarmUseRoute = true; cfg.FarmRouteName = "short";
+    cfg.RouteBackAndForth = true; cfg.FarmDetect = 40; cfg.FarmMaxKills = 0; cfg.FarmRestBelow = 40; cfg.FarmRestUntil = 90;
+    cfg.FarmWeaponskill = "Fast Blade"; cfg.FarmWsTp = 1500;
+    cfg.FarmUseSamba = true; cfg.FarmUseCuringWaltz = true; cfg.FarmWaltzBelow = 60; cfg.FarmUseHealingWaltz = true; cfg.FarmDebuffSeconds = 3;
+    cfg.FarmCallTrusts = true; cfg.FarmTrusts = "Kupipi, Shantotto II";
+    cfg.FarmAbilities = new List<string> { "Berserk", "Warcry", "Provoke" };
+    s.StartJob(new FarmJob(s, cfg));
+    var t = Stopwatch.StartNew();
+    while (t.Elapsed.TotalSeconds < 480)
+    {
+        Thread.Sleep(5000);
+        if (s.Job == null && !s.IsStarting) { Console.WriteLine($"   !! job stopped after {t.Elapsed.TotalSeconds:0} s"); break; }
+        if ((int)t.Elapsed.TotalSeconds % 60 < 5) Console.WriteLine($"   {t.Elapsed.TotalSeconds:0} s: {s.Job?.StatsText()}");
+    }
+    Flush();
+    Console.WriteLine("== Result: " + (s.Job != null ? "STILL RUNNING after 8 min: " + s.Job.StatsText() : "stopped: " + s.LastJob?.StatsText()));
+    s.StopJob("(test done)");
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
 if (scenario == "farfight")
 {
     Console.WriteLine("== X1. Record a short route on map 1 (0,0) -> (30,0)");

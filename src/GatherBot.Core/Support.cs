@@ -270,10 +270,11 @@ public sealed class AbilityUser
     {
         var s = G.State;
         Observe(now);
-        if (now < busyUntil || cfg.FarmAbilities.Count == 0) return false;
+        var ticked = cfg.FarmAbilities;   // the window swaps in a new list when you tick something
+        if (now < busyUntil || ticked.Count == 0) return false;
         foreach (var a in G.Abilities)
         {
-            if (!cfg.FarmAbilities.Contains(a.Name, StringComparer.OrdinalIgnoreCase) || dropped.Contains(a.Name)) continue;
+            if (!ticked.Contains(a.Name, StringComparer.OrdinalIgnoreCase) || dropped.Contains(a.Name)) continue;
             if (!s.RecastReady(a.RecastId) || s.Tp < a.TpCost) continue;
             if (retryAt.TryGetValue(a.Name, out var at) && now < at) continue;
             G.Command($"/ja \"{a.Name}\" {(a.OnEnemy ? "<t>" : "<me>")}");

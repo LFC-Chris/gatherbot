@@ -342,7 +342,7 @@ dofile(bridge_path);
 handlers.load();
 
 local last = now();
-while (now() < 400) do
+while (now() < 1200) do
     local t = now();
     local dt = t - last; last = t;
     if (run.on) then

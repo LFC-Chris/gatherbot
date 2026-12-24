@@ -183,6 +183,8 @@ public sealed class Session : IGame, IDisposable
                 catch { continue; }
                 if (!m.TryGetProperty("t", out var tp)) continue;
                 string t = tp.GetString();
+                try
+                {
                 switch (t)
                 {
                     case "hello":
@@ -219,6 +221,12 @@ public sealed class Session : IGame, IDisposable
                         events.Enqueue((t, m));
                         break;
                 }
+                }
+                catch (Exception e)
+                {
+                    // A message we couldn't understand: note it and keep the connection.
+                    if (Now - lastReadErrorLogged > 30) { lastReadErrorLogged = Now; Log($"Couldn't read a '{t}' message from the game: {Describe(e)}"); }
+                }
             }
         }
         catch { }
@@ -232,7 +240,7 @@ public sealed class Session : IGame, IDisposable
             try { Step(); }
             catch (Exception e)
             {
-                Log("Error: " + e.Message);
+                Log("Error: " + Describe(e));
                 StopJob("(error)");
             }
             Thread.Sleep(100);
@@ -342,6 +350,15 @@ public sealed class Session : IGame, IDisposable
     }
 
     public void Dispose() => Close();
+
+    private double lastReadErrorLogged = -100;
+
+    /// <summary>Exception type, message and the first GatherBot frame, so a log line says where it broke.</summary>
+    private static string Describe(Exception e)
+    {
+        var frame = (e.StackTrace ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Contains("GatherBot")) ?? "";
+        return $"{e.GetType().Name}: {e.Message}{(frame != "" ? " [" + frame + "]" : "")}";
+    }
 }
 
 /// <summary>Listens on 127.0.0.1 for gbbridge connections.</summary>

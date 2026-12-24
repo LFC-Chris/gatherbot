@@ -103,7 +103,7 @@ public sealed class FarmJob : Job
     }
 
     /// <summary>The next monster to fight: anything attacking us first, then the nearest named target.</summary>
-    private Ent Pick(double now)
+    private Ent Pick(double now, bool defend = false)
     {
         Ent best = null; bool bestAttacking = false;
         foreach (var e in G.State.Ents)
@@ -111,7 +111,7 @@ public sealed class FarmJob : Job
             if (!e.IsMob || !e.Alive) continue;
             if (blacklist.TryGetValue(e.Index, out var until) && until > now) continue;
             // Anything fighting us (the bridge reports up to 50 yalms; ranged/caster monsters can be far).
-            bool attacking = Cfg.FarmFightBack && (e.TargetsMe && e.Status == 1 || e.Claim == 1);
+            bool attacking = (Cfg.FarmFightBack || defend) && (e.TargetsMe && e.Status == 1 || e.Claim == 1);
             bool wanted = targets.Contains(e.Name) && e.Distance <= Cfg.FarmDetect && e.Claim != 2;
             if (!attacking && !wanted) continue;
             // Attackers outrank targets; otherwise the nearest wins.
@@ -194,8 +194,18 @@ public sealed class FarmJob : Job
 
             case "rest":
             {
-                var threat = Pick(now);
-                if (threat != null && (threat.TargetsMe || threat.Claim == 1)) { Set("travel", now); return TickResult.None; }
+                // Something attacking us while we rest: always defend (even with "fight back" off).
+                var threat = Pick(now, defend: true);
+                if (threat != null && (threat.TargetsMe || threat.Claim == 1))
+                {
+                    if (s.Status == 33) G.Command("/heal");
+                    mob = threat.Index; mobName = threat.Name;
+                    lastDist = threat.Distance; progressAt = now; engageTries = 0;
+                    Pulls++;
+                    Set("approach", now);
+                    StatusText = $"Attacked while resting; fighting {mobName}";
+                    return TickResult.None;
+                }
                 if (s.Hpp >= Cfg.FarmRestUntil)
                 {
                     if (s.Status == 33) G.Command("/heal");
@@ -317,7 +327,8 @@ public sealed class FarmJob : Job
     public override void OnText(string msg)
     {
         trusts?.OnText(msg);
-        if (Has(msg, "cannot carry", "inventory is full")) RequestStop = "Inventory is full.";
+        // No chat-text "inventory is full" check here: loot messages can be about other party members.
+        // The session stops on your real free slots ("Stop when free slots below" on the Options tab).
         // Can't see / reach the target: give up on it.
         if (mob >= 0 && Has(msg, "unable to see", "cannot see") && (state == "engage" || state == "fight"))
             GiveUp("can't see or reach it", G.Now);

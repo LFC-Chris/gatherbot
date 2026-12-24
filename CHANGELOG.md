@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.3
+- Farming no longer stops just because a chat line says someone's "inventory is full" (loot messages can be about other party members). It still stops when your own free slots drop below the "Stop when free slots below" setting on the Options tab.
+- While resting, the bot now always fights back if something attacks it, even with "Fight back" off. Before, it kept sitting back down and then gave up.
+- Ticking or unticking job abilities mid-fight can no longer make the job stop with an error.
+- One unreadable message from the game no longer drops the connection; it's noted in the log instead. Error lines now say where the error came from.
+
 ## 1.6.2
 - Fixed: farming on a route could stop with "Zoned or warped unexpectedly" after chasing a monster more than about 20 yalms from the route. The warp check compared your position after the fight with where you left the route. It now keeps your position up to date during fights too.
 
