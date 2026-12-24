@@ -71,6 +71,37 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
+if (scenario == "trustroute")
+{
+    Console.WriteLine("== T1. Record a short route on map 1 (0,0) -> (30,0)");
+    Console.WriteLine("   start recording: " + (s.StartRecording("short") ?? "ok"));
+    WalkTo(30, 0);
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out var tr) ?? $"saved {tr.Points.Count} waypoints"));
+    WalkTo(1, 0);
+
+    Console.WriteLine("== T2. Farm along it (no targets around) with trust Kupipi; dismiss Kupipi mid-route twice");
+    cfg.FarmTargets = "Nothing Here"; cfg.FarmFightBack = false; cfg.FarmUseRoute = true; cfg.FarmRouteName = "short";
+    cfg.RouteBackAndForth = true; cfg.FarmCallTrusts = true; cfg.FarmTrusts = "Kupipi"; cfg.FarmMaxKills = 0;
+    s.StartJob(new FarmJob(s, cfg));
+    for (int round = 1; round <= 2; round++)
+    {
+        // Wait until Kupipi is in and we're running the route again, then dismiss it while moving.
+        var t = Stopwatch.StartNew();
+        while (!(s.State.Party.Contains("Kupipi") && (s.Job?.StatusText ?? "").StartsWith("Looking")) && t.Elapsed.TotalSeconds < 40) Thread.Sleep(200);
+        Thread.Sleep(2500);
+        Console.WriteLine($"   round {round}: dismissing Kupipi at ({s.State.X:0.0}, {s.State.Y:0.0}) while '{s.Job?.StatusText}'");
+        s.Command("/dismiss Kupipi");
+        Thread.Sleep(15000);
+        Flush();
+    }
+    Console.WriteLine($"   Kupipi in party at the end: {s.State.Party.Contains("Kupipi")}");
+    s.StopJob("(test done)");
+    Flush();
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
 if (scenario == "farm" || scenario == "dancer")
 {
     Console.WriteLine("== F1. Record a patrol route across the zone line (map 1 -> map 2)");

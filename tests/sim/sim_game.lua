@@ -49,6 +49,7 @@ for _, e in pairs(ents) do e.home = { e.x, e.y }; end
 local me_hp, me_tp, locked = 100, 0, 0
 -- Jobs: WAR70 / DNC35. Buffs: id -> expiry time. Recasts: recast id -> ready time. Trusts in the party.
 local buffs, recasts, trusts = {}, {}, {}
+local last_move_t = -100   -- last time the character moved (casting needs you to stand still)
 local function buff_list()
     local out = {};
     for id, exp in pairs(buffs) do if (exp > now()) then table.insert(out, id); end end
@@ -187,14 +188,32 @@ AshitaCore = {
             end
             if (ma ~= nil) then
                 if (ents[1].st ~= 0) then say('You cannot cast while doing that.'); return; end
+                if (now() - last_move_t < 0.3) then
+                    print(('  [game] cast of %s INTERRUPTED (still moving)'):fmt(ma));
+                    say('Your casting is interrupted.');
+                    return;
+                end
                 print(('  [game] casting %s...'):fmt(ma));
                 local known = { ['Kupipi'] = 'Kupipi', ['Shantotto II'] = 'Shantotto' };
+                local started = now();
                 after(5, function ()
+                    if (last_move_t > started) then
+                        print(('  [game] cast of %s INTERRUPTED (moved while casting)'):fmt(ma));
+                        say('Your casting is interrupted.');
+                        return;
+                    end
                     local member = known[ma];
                     if (member == nil) then print('  [game] (no such trust: nothing happens)'); return; end
                     for k = 1, 5 do if (trusts[k] == nil) then trusts[k] = member; break; end end
                     print(('  [game] %s JOINS the party'):fmt(member));
                 end);
+                return;
+            end
+            local dismiss = c:match('^/dismiss (.+)$');
+            if (dismiss ~= nil) then
+                for k = 1, 5 do if (trusts[k] == dismiss) then trusts[k] = nil; print('  [game] ' .. dismiss .. ' LEAVES the party'); end end
+                local packed = {}; for k = 1, 5 do if (trusts[k]) then table.insert(packed, trusts[k]); end end
+                trusts = packed;
                 return;
             end
             if (c == '/lockon') then
@@ -302,6 +321,7 @@ while (now() < 400) do
     local t = now();
     local dt = t - last; last = t;
     if (run.on) then
+        last_move_t = t;
         local speed = 5.0 * dt;
         ents[1].x = ents[1].x + run.dx * speed;
         ents[1].y = ents[1].y + run.dy * speed;

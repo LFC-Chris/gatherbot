@@ -106,17 +106,24 @@ public sealed class DancerSupport
 }
 
 /// <summary>
-/// Calls trusts (alter egos) from a list until they're all in the party. Only between fights, standing
-/// still, one at a time; a trust that keeps failing is skipped for the rest of the session.
+/// Calls trusts (alter egos) from a list until they're all in the party. Only between fights, one at a
+/// time, and only after the character has come to a complete stop (moving interrupts the cast, which
+/// matters on routes). A trust that never shows up after 3 clean casts is skipped for the session.
 /// </summary>
 public sealed class TrustCaller
 {
+    private const double StillFor = 1.0;      // seconds without moving before casting
+    private const double CastTimeout = 12.0;  // trust casts take ~5 s; allow for lag
+
     private readonly IGame G;
     private readonly List<string> trusts;
     private readonly Dictionary<string, int> failures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, double> retryAt = new(StringComparer.OrdinalIgnoreCase);
     private string calling;
-    private double callStart;
+    private bool cast;                 // false = stopping / settling, true = /ma sent
+    private double callStart, stillSince;
+    private (double X, double Y, double Z) lastPos;
+    private int interruptions;
     private bool disabled;
 
     public int Called;
@@ -145,29 +152,47 @@ public sealed class TrustCaller
                                           && (!retryAt.TryGetValue(t, out var at) || now >= at));
     }
 
-    /// <summary>Drives a call in progress. Returns status text while busy, null when done.</summary>
+    /// <summary>Drives a call in progress. Returns status text while busy, null when there's nothing to do.</summary>
     public string Tick(double now)
     {
         var s = G.State;
         if (calling == null)
         {
             var next = Missing(s, now);
-            if (next == null) return null;
-            if (s.Status != 0) return null;   // not while fighting, resting, mounted...
+            if (next == null || s.Status != 0) return null;   // not while fighting, resting, mounted...
+            calling = next; cast = false;
+            stillSince = now; lastPos = (s.X, s.Y, s.Z);
             G.StopRunning();
-            G.Command($"/ma \"{next}\" <me>");
-            calling = next; callStart = now;
-            return $"Calling {next}...";
+            return $"Stopping to call {next}...";
         }
+
         if (InParty(calling, s.Party))
         {
             G.Log($"{calling} joined the party.");
             Called++;
+            failures.Remove(calling);
             retryAt[calling] = now + 5;
-            calling = null;
+            calling = null; interruptions = 0;
             return null;
         }
-        if (now - callStart > 12)
+
+        if (!cast)
+        {
+            // Wait until we've actually stopped: a cast started while still sliding gets interrupted.
+            G.StopRunning();
+            if (Util.Dist(s.X, s.Y, s.Z, lastPos.X, lastPos.Y, lastPos.Z) > 0.05) { stillSince = now; lastPos = (s.X, s.Y, s.Z); }
+            if (s.Status != 0) { calling = null; return null; }
+            if (now - stillSince < StillFor) return $"Stopping to call {calling}...";
+            G.Command($"/ma \"{calling}\" <me>");
+            cast = true; callStart = now;
+            lastPos = (s.X, s.Y, s.Z);
+            return $"Calling {calling}...";
+        }
+
+        // Casting: stay put. If we moved anyway (knocked back, etc.) the cast is gone; try again.
+        G.StopRunning();
+        if (Util.Dist(s.X, s.Y, s.Z, lastPos.X, lastPos.Y, lastPos.Z) > 0.5) { Interrupted(now); return null; }
+        if (now - callStart > CastTimeout)
         {
             int f = failures[calling] = (failures.TryGetValue(calling, out var n) ? n : 0) + 1;
             G.Log(f >= 3 ? $"{calling} didn't come after 3 tries; skipping it." : $"{calling} didn't come; will try again in a minute.");
@@ -176,6 +201,17 @@ public sealed class TrustCaller
             return null;
         }
         return $"Calling {calling}...";
+    }
+
+    /// <summary>The cast was interrupted: retry soon, without counting it as a failed trust.</summary>
+    private void Interrupted(double now)
+    {
+        if (calling == null) return;
+        interruptions++;
+        // After several interruptions in a row, back off for a while instead of hammering.
+        retryAt[calling] = now + (interruptions >= 5 ? 60 : 3);
+        if (interruptions >= 5) { G.Log($"Calling {calling} keeps getting interrupted; trying again in a minute."); interruptions = 0; }
+        calling = null;
     }
 
     /// <summary>Stops a call in progress (a fight started).</summary>
@@ -189,6 +225,9 @@ public sealed class TrustCaller
             if (!disabled) G.Log("Trusts can't be called here; not calling any more this run.");
             disabled = true;
             calling = null;
+            return;
         }
+        if (calling != null && cast && (msg.Contains("interrupted") || msg.Contains("unable to cast") || msg.Contains("cannot cast")))
+            Interrupted(G.Now);
     }
 }

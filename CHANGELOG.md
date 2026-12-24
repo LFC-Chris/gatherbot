@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.1
+- Fixed: on a route, trusts were never called. The bot cast while the character was still moving, so the cast got interrupted, and after 3 of those it gave up on the trust. It now stops, waits until the character is standing still, then casts. An interrupted cast is retried a few seconds later and doesn't count as the trust failing to come.
+
 ## 1.5.0
 - Farming: **Dancer support** (Dancer as main or support job).
   - Keeps a samba up while fighting: Drain, Aspir or Haste Samba, at the highest tier your level allows, whenever the effect is off and you have the TP (before weapon skills).
