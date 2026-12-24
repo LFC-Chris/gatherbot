@@ -6,6 +6,7 @@ namespace GatherBot.Core;
 /// else) it runs up, engages (the same 0x01A request /attack sends), keeps in melee range with the
 /// game's lock-on, uses a weapon skill at the TP you set, and goes back to the route or camp after
 /// the kill. Optionally fights back against anything that attacks you, and rests (/heal) when HP is low.
+/// Dancers can keep a samba up and heal / cure debuffs with waltzes, and trusts can be called between fights.
 /// </summary>
 public sealed class FarmJob : Job
 {
@@ -22,6 +23,8 @@ public sealed class FarmJob : Job
     private double stateAt, lastDist, progressAt, nextWs, lockOnAt;
     private int engageTries, lockOnTries;
     private readonly List<double> restInterruptions = new();
+    private readonly DancerSupport dancer;
+    private readonly TrustCaller trusts;
     private readonly Dictionary<int, double> blacklist = new();
 
     public FarmJob(IGame game, BotSettings cfg) : base(game, cfg)
@@ -31,6 +34,8 @@ public sealed class FarmJob : Job
             StringComparer.OrdinalIgnoreCase);
         useRoute = cfg.FarmUseRoute;
         routeName = cfg.FarmRouteName;
+        dancer = new DancerSupport(game, cfg);
+        trusts = cfg.FarmCallTrusts ? new TrustCaller(game, cfg.FarmTrusts) : null;
     }
 
     public override string Name => "farm";
@@ -44,6 +49,9 @@ public sealed class FarmJob : Job
     public override string StatsText()
     {
         var s = $"Kills {Kills} | Pulls {Pulls} | Gave up {Gaveup} | Weapon skills {WeaponSkills}";
+        if (dancer.SambasUsed + dancer.CuresUsed + dancer.WaltzesUsed > 0)
+            s += $" | Sambas {dancer.SambasUsed} | Curing Waltzes {dancer.CuresUsed} | Healing Waltzes {dancer.WaltzesUsed}";
+        if (trusts != null) s += $" | Trusts called {trusts.Called}";
         if (follow != null) s += $" | Laps {follow.Laps}";
         return s;
     }
@@ -51,6 +59,9 @@ public sealed class FarmJob : Job
     public override string Start()
     {
         if (targets.Count == 0) return "List at least one monster name on the Farming tab.";
+        if (dancer.Enabled && G.State.JobLevel(DancerSupport.DNC) == 0)
+            G.Log("Samba/waltz options are on, but Dancer isn't your main or support job; they'll be skipped.");
+        if (trusts != null && !trusts.HasTrusts) G.Log("Trust calling is on, but no trust names are listed.");
         if (useRoute)
         {
             if (string.IsNullOrWhiteSpace(routeName)) return "Pick a route on the Farming tab.";
@@ -130,6 +141,7 @@ public sealed class FarmJob : Job
                 var next = Pick(now);
                 if (next != null)
                 {
+                    trusts?.Cancel();
                     if (s.Status == 33) G.Command("/heal");   // stand up
                     G.StopRunning();
                     mob = next.Index; mobName = next.Name;
@@ -139,7 +151,21 @@ public sealed class FarmJob : Job
                     StatusText = $"Going after {mobName} ({next.Distance:0.0} yalms)";
                     return TickResult.None;
                 }
-                if (Cfg.FarmRestBelow > 0 && s.Hpp < Cfg.FarmRestBelow && s.Status == 0)
+                // Between fights: finish a trust call in progress (no abilities while casting), then let a
+                // dancer heal/cure (quicker than resting), then rest if still low, then call trusts.
+                if (trusts != null && trusts.Busy)
+                {
+                    var calling = trusts.Tick(now);
+                    if (calling != null) { StatusText = calling; return TickResult.None; }
+                }
+                if (dancer.Tick(now, inCombat: false)) return TickResult.None;
+                bool needRest = Cfg.FarmRestBelow > 0 && s.Hpp < Cfg.FarmRestBelow;
+                if (trusts != null && !needRest)
+                {
+                    var calling = trusts.Tick(now);
+                    if (calling != null) { StatusText = calling; return TickResult.None; }
+                }
+                if (needRest && s.Status == 0)
                 {
                     G.StopRunning();
                     G.Command("/heal");
@@ -256,7 +282,9 @@ public sealed class FarmJob : Job
                 if (m.Distance > Cfg.FarmMeleeRange + 0.5) G.RunTowards(m.X, m.Y, m.Z);
                 else G.StopRunning();
 
-                if (!string.IsNullOrWhiteSpace(Cfg.FarmWeaponskill) && s.Tp >= Cfg.FarmWsTp && now >= nextWs)
+                // Dancer abilities (heal, cure, samba) go before weapon skills.
+                if (dancer.Tick(now, inCombat: true)) { nextWs = Math.Max(nextWs, now + 2.5); }
+                else if (!string.IsNullOrWhiteSpace(Cfg.FarmWeaponskill) && s.Tp >= Cfg.FarmWsTp && now >= nextWs)
                 {
                     G.Command($"/ws \"{Cfg.FarmWeaponskill.Trim()}\" <t>");
                     WeaponSkills++;
@@ -282,6 +310,7 @@ public sealed class FarmJob : Job
 
     public override void OnText(string msg)
     {
+        trusts?.OnText(msg);
         if (Has(msg, "cannot carry", "inventory is full")) RequestStop = "Inventory is full.";
         // Can't see / reach the target: give up on it.
         if (mob >= 0 && Has(msg, "unable to see", "cannot see") && (state == "engage" || state == "fight"))

@@ -54,6 +54,21 @@ public sealed class BotSettings
     public int FarmRestUntil { get; set; } = 95;
     public int FarmMaxKills { get; set; } = 0;
 
+    // Farming: dancer support (main or support job DNC)
+    public bool FarmUseSamba { get; set; } = false;
+    /// <summary>"Drain Samba", "Aspir Samba" or "Haste Samba"; the highest tier your level allows is used.</summary>
+    public string FarmSamba { get; set; } = "Drain Samba";
+    public bool FarmUseCuringWaltz { get; set; } = false;
+    public int FarmWaltzBelow { get; set; } = 60;
+    public bool FarmUseHealingWaltz { get; set; } = false;
+    /// <summary>Only cure a debuff once it has lasted this many seconds (short ones wear off by themselves).</summary>
+    public int FarmDebuffSeconds { get; set; } = 5;
+
+    // Farming: trusts
+    public bool FarmCallTrusts { get; set; } = false;
+    /// <summary>Trust spell names, comma separated, in the order to call them.</summary>
+    public string FarmTrusts { get; set; } = "";
+
     // Crafting
     public string CraftCrystal { get; set; } = "Wind Crystal";
     public string CraftIngredients { get; set; } = "Arrowwood Log";

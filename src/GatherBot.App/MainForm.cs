@@ -265,6 +265,27 @@ public sealed class MainForm : Form
         Row(g, "Rest (/heal) when HP below % (0 = never)", Num(cfg.FarmRestBelow, 0, 99, 0, v => cfg.FarmRestBelow = (int)v));
         Row(g, "Rest until HP %", Num(cfg.FarmRestUntil, 10, 100, 0, v => cfg.FarmRestUntil = (int)v));
         Row(g, "Stop after kills (0 = never)", Num(cfg.FarmMaxKills, 0, 100000, 0, v => cfg.FarmMaxKills = (int)v));
+
+        Row(g, null, new Label { Text = "Dancer (main or support job)", AutoSize = true, Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold), Margin = new Padding(3, 12, 3, 3) });
+        var samba = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+        samba.Items.AddRange(new object[] { "Drain Samba", "Aspir Samba", "Haste Samba" });
+        samba.SelectedItem = samba.Items.Contains(cfg.FarmSamba) ? cfg.FarmSamba : "Drain Samba";
+        samba.SelectedIndexChanged += (_, _) => cfg.FarmSamba = (string)samba.SelectedItem;
+        var sambaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        sambaRow.Controls.Add(Check("Keep a samba up while fighting:", cfg.FarmUseSamba, v => cfg.FarmUseSamba = v));
+        sambaRow.Controls.Add(samba);
+        Row(g, null, sambaRow);
+        Note(g, "Uses the highest tier your level allows (e.g. Drain Samba III at 65) whenever the samba effect is off and you have the TP; it goes before weapon skills.");
+        Row(g, null, Check("Curing Waltz when HP is low", cfg.FarmUseCuringWaltz, v => cfg.FarmUseCuringWaltz = v));
+        Row(g, "Curing Waltz below HP %", Num(cfg.FarmWaltzBelow, 5, 99, 0, v => cfg.FarmWaltzBelow = (int)v));
+        Row(g, null, Check("Healing Waltz to remove debuffs (poison, paralysis, slow, blind, bio...)", cfg.FarmUseHealingWaltz, v => cfg.FarmUseHealingWaltz = v));
+        Row(g, "Only once a debuff has lasted (s)", Num(cfg.FarmDebuffSeconds, 0, 60, 0, v => cfg.FarmDebuffSeconds = (int)v));
+
+        Row(g, null, new Label { Text = "Trusts", AutoSize = true, Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold), Margin = new Padding(3, 12, 3, 3) });
+        Row(g, null, Check("Call trusts between fights (and re-call any that drop)", cfg.FarmCallTrusts, v => cfg.FarmCallTrusts = v));
+        Row(g, "Trusts to call", Text_(cfg.FarmTrusts, 360, v => cfg.FarmTrusts = v));
+        Note(g, "Trust spell names in order, comma separated, e.g. \"Shantotto, Kupipi, Excenmille\".");
+
         Row(g, null, StartButton("Start farming", s => new FarmJob(s, cfg)));
         return page;
     }

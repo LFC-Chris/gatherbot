@@ -47,6 +47,19 @@ local ents = {
 };
 for _, e in pairs(ents) do e.home = { e.x, e.y }; end
 local me_hp, me_tp, locked = 100, 0, 0
+-- Jobs: WAR70 / DNC35. Buffs: id -> expiry time. Recasts: recast id -> ready time. Trusts in the party.
+local buffs, recasts, trusts = {}, {}, {}
+local function buff_list()
+    local out = {};
+    for id, exp in pairs(buffs) do if (exp > now()) then table.insert(out, id); end end
+    while (#out < 32) do table.insert(out, 255); end
+    return out;
+end
+local function recast_slots()
+    local out = {};
+    for id, at in pairs(recasts) do if (at > now()) then table.insert(out, { id, (at - now()) * 60 }); end end
+    return out;
+end
 local fight = nil   -- index of the monster we're meleeing
 local next_swing = 0
 
@@ -101,12 +114,22 @@ AshitaCore = {
             GetMemberTargetIndex = function () return 1; end,
             GetMemberServerId = function (_, k) return (k == nil or k == 0) and ents[1].sid or 0; end,
             GetMemberZone = function () return 196; end,
-            GetMemberName = function () return 'Testchar'; end,
+            GetMemberName = function (_, k) if (k == nil or k == 0) then return 'Testchar'; end return trusts[k] or ''; end,
+            GetMemberIsActive = function (_, k) return (k == 0 or trusts[k] ~= nil) and 1 or 0; end,
             GetMemberHPPercent = function () return math.floor(me_hp); end,
             GetMemberMPPercent = function () return 100; end,
             GetMemberTP = function () return me_tp; end,
         }; end,
-        GetPlayer = function () return { GetIsZoning = function () return zoning() and 1 or 0; end }; end,
+        GetPlayer = function () return {
+            GetIsZoning = function () return zoning() and 1 or 0; end,
+            GetMainJob = function () return 1; end, GetMainJobLevel = function () return 70; end,
+            GetSubJob = function () return 19; end, GetSubJobLevel = function () return 35; end,
+            GetBuffs = function () return buff_list(); end,
+        }; end,
+        GetRecast = function () return {
+            GetAbilityTimer = function (_, x) local r = recast_slots()[x]; return r and r[2] or 0; end,
+            GetAbilityTimerId = function (_, x) local r = recast_slots()[x]; return r and r[1] or 0; end,
+        }; end,
         GetEntity = function () return {
             GetStatus = function (_, i) return ents[i] and ents[i].st or 0; end,
             GetRenderFlags0 = function (_, i) return ents[i] and 0x200 or 0; end,
@@ -144,6 +167,36 @@ AshitaCore = {
     GetChatManager = function () return {
         QueueCommand = function (_, _, c)
             print('  [game] command ' .. c);
+            local ja = c:match('^/ja "([^"]+)" <me>');
+            local ma = c:match('^/ma "([^"]+)" <me>');
+            local costs = { ['Drain Samba II'] = { 250, 216, 60 }, ['Curing Waltz II'] = { 350, 186, 8 }, ['Curing Waltz'] = { 200, 217, 6 }, ['Healing Waltz'] = { 200, 215, 8 } };
+            if (ja ~= nil) then
+                local cst = costs[ja];
+                if (cst == nil) then say('You cannot use that job ability.'); return; end
+                if (me_tp < cst[1]) then say('Not enough TP.'); return; end
+                if ((recasts[cst[2]] or 0) > now()) then say('You must wait longer to perform that action.'); return; end
+                me_tp = me_tp - cst[1]; recasts[cst[2]] = now() + cst[3];
+                if (ja == 'Drain Samba II') then buffs[368] = now() + 20; end
+                if (ja == 'Curing Waltz II') then me_hp = math.min(100, me_hp + 30); end
+                if (ja == 'Curing Waltz') then me_hp = math.min(100, me_hp + 15); end
+                if (ja == 'Healing Waltz') then
+                    for id, _ in pairs(buffs) do if (id ~= 368) then buffs[id] = nil; break; end end
+                end
+                print(('  [game] JA %s (TP now %d, HP %d%%)'):fmt(ja, me_tp, me_hp));
+                return;
+            end
+            if (ma ~= nil) then
+                if (ents[1].st ~= 0) then say('You cannot cast while doing that.'); return; end
+                print(('  [game] casting %s...'):fmt(ma));
+                local known = { ['Kupipi'] = 'Kupipi', ['Shantotto II'] = 'Shantotto' };
+                after(5, function ()
+                    local member = known[ma];
+                    if (member == nil) then print('  [game] (no such trust: nothing happens)'); return; end
+                    for k = 1, 5 do if (trusts[k] == nil) then trusts[k] = member; break; end end
+                    print(('  [game] %s JOINS the party'):fmt(member));
+                end);
+                return;
+            end
             if (c == '/lockon') then
                 locked = 1;
             elseif (c == '/heal') then
@@ -262,7 +315,8 @@ while (now() < 400) do
     for i, e in pairs(ents) do
         if (e.mob and e.aggro and e.st == 0 and e.hp > 0 and dist(ents[1], e) < e.aggro) then
             e.st, e.tgt, e.claim = 1, 1, ents[1].sid;
-            print(('  [game] %s AGGROES you'):fmt(e.name));
+            print(('  [game] %s AGGROES you (and poisons you)'):fmt(e.name));
+            buffs[3] = now() + 60;
         end
     end
     -- Monsters fighting you chase you (4 yalms/s) and give up if you get 30+ yalms away (or zone).

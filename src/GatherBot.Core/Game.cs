@@ -32,6 +32,17 @@ public sealed class GameState
     public int FreeSlots = 99;
     public int Hpp = 100, Mpp = 100, Tp;
     public int TargetIndex;
+    public int MainJob, MainLevel, SubJob, SubLevel;
+    /// <summary>Active status effect ids.</summary>
+    public HashSet<int> Buffs = new();
+    /// <summary>Ability recast id -> seconds left (only recasts still running are listed).</summary>
+    public Dictionary<int, double> Recasts = new();
+    /// <summary>Names of the other party members (including trusts).</summary>
+    public List<string> Party = new();
+
+    public bool RecastReady(int id) => !Recasts.TryGetValue(id, out var left) || left <= 0;
+    /// <summary>Level of a job if it's your main or support job, else 0.</summary>
+    public int JobLevel(int job) => MainJob == job ? MainLevel : SubJob == job ? SubLevel : 0;
     public Dictionary<string, int> Items = new(StringComparer.OrdinalIgnoreCase);
     public List<Ent> Ents = new();
     public double ReceivedAt;
@@ -51,6 +62,16 @@ public sealed class GameState
         if (m.TryGetProperty("mpp", out v)) s.Mpp = v.GetInt32();
         if (m.TryGetProperty("tp", out v)) s.Tp = v.GetInt32();
         if (m.TryGetProperty("target", out v)) s.TargetIndex = v.GetInt32();
+        if (m.TryGetProperty("job", out v) && v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 4)
+        {
+            s.MainJob = v[0].GetInt32(); s.MainLevel = v[1].GetInt32(); s.SubJob = v[2].GetInt32(); s.SubLevel = v[3].GetInt32();
+        }
+        if (m.TryGetProperty("buffs", out v) && v.ValueKind == JsonValueKind.Array)
+            foreach (var b in v.EnumerateArray()) s.Buffs.Add(b.GetInt32());
+        if (m.TryGetProperty("recast", out v) && v.ValueKind == JsonValueKind.Array)
+            foreach (var r in v.EnumerateArray()) s.Recasts[r[0].GetInt32()] = r[1].GetDouble();
+        if (m.TryGetProperty("party", out v) && v.ValueKind == JsonValueKind.Array)
+            foreach (var n in v.EnumerateArray()) s.Party.Add(n.GetString());
         if (m.TryGetProperty("pos", out v) && v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 3)
         {
             s.X = v[0].GetDouble(); s.Y = v[1].GetDouble(); s.Z = v[2].GetDouble();

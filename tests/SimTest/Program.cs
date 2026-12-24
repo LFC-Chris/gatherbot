@@ -71,7 +71,7 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
-if (scenario == "farm")
+if (scenario == "farm" || scenario == "dancer")
 {
     Console.WriteLine("== F1. Record a patrol route across the zone line (map 1 -> map 2)");
     Console.WriteLine("   start recording: " + (s.StartRecording("patrol") ?? "ok"));
@@ -93,6 +93,14 @@ if (scenario == "farm")
     cfg.FarmTargets = "Forest Hare"; cfg.FarmUseRoute = true; cfg.FarmRouteName = "patrol"; cfg.FarmDetect = 15;
     cfg.FarmFightBack = true; cfg.FarmWeaponskill = "Fast Blade"; cfg.FarmWsTp = 1000;
     cfg.FarmRestBelow = 40; cfg.FarmRestUntil = 90; cfg.FarmMaxKills = 3; cfg.PauseWhenEngaged = true;
+    if (scenario == "dancer")
+    {
+        Console.WriteLine("   + dancer: Drain Samba, Curing Waltz below 60%, Healing Waltz after 3 s; trusts: Kupipi, Shantotto II, Nobody Real");
+        cfg.FarmUseSamba = true; cfg.FarmSamba = "Drain Samba"; cfg.FarmUseCuringWaltz = true; cfg.FarmWaltzBelow = 60;
+        cfg.FarmUseHealingWaltz = true; cfg.FarmDebuffSeconds = 3;
+        cfg.FarmCallTrusts = true; cfg.FarmTrusts = "Kupipi, Shantotto II, Nobody Real";
+        cfg.FarmWsTp = 1500;
+    }
     RunJob(new FarmJob(s, cfg), 300);
     Console.WriteLine($"   ended at ({s.State.X:0}, {s.State.Y:0}), HP {s.State.Hpp}%");
     sim.Kill();

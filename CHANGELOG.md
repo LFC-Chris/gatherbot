@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+- Farming: **Dancer support** (Dancer as main or support job).
+  - Keeps a samba up while fighting: Drain, Aspir or Haste Samba, at the highest tier your level allows, whenever the effect is off and you have the TP (before weapon skills).
+  - Curing Waltz when HP drops below a set %, using the strongest waltz you can afford.
+  - Healing Waltz to remove debuffs (poison, paralysis, slow, blind, bio and so on) once they've lasted a few seconds, so it doesn't waste TP on ones that wear off by themselves.
+- Farming: **Trusts**. Lists trusts to call between fights. It calls any that are missing (after resting if HP is low), and re-calls any that drop. If one won't come after 3 tries, it's skipped. In areas where trusts aren't allowed, it stops trying.
+- The gbbridge addon now reports your buffs, ability recasts, jobs and party members (it updates itself when it connects).
+
 ## 1.4.0
 - New **Farming** tab: list monster names to hunt, and the bot patrols a saved route (or stays where you start) and fights any of them that come within the detection distance.
   - Leaves monsters claimed by someone else alone.

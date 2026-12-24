@@ -180,7 +180,31 @@ local function snapshot()
     end
 
     local party = mm():GetParty();
+    local player = mm():GetPlayer();
     local my_id = player_server_id();
+
+    -- Active status effects (255 = empty slot).
+    local buffs = {};
+    for _, b in ipairs(player:GetBuffs() or {}) do
+        if (b ~= nil and b >= 0 and b ~= 255) then table.insert(buffs, b); end
+    end
+
+    -- Ability recasts still running: { recast id, seconds left } (timers are in 1/60 s; slot 0 is the 1-hour).
+    local recasts = {};
+    local rc = mm():GetRecast();
+    for x = 1, 31 do
+        local t = rc:GetAbilityTimer(x);
+        if (t ~= nil and t > 0) then table.insert(recasts, { rc:GetAbilityTimerId(x), t / 60 }); end
+    end
+
+    -- Other party members' names (trusts show up here too).
+    local members = {};
+    for k = 1, 5 do
+        if (party:GetMemberIsActive(k) ~= 0) then
+            local n = party:GetMemberName(k);
+            if (n ~= nil and n ~= '') then table.insert(members, n); end
+        end
+    end
     local party_ids = {};
     for k = 0, 5 do
         local sid = party:GetMemberServerId(k);
@@ -232,6 +256,10 @@ local function snapshot()
         mpp    = party:GetMemberMPPercent(0),
         tp     = party:GetMemberTP(0),
         target = mm():GetTarget():GetTargetIndex(0),
+        job    = { player:GetMainJob(), player:GetMainJobLevel(), player:GetSubJob(), player:GetSubJobLevel() },
+        buffs  = buffs,
+        recast = recasts,
+        party  = members,
         items  = items,
         ents   = ents,
     });
