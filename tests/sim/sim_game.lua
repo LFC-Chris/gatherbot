@@ -38,7 +38,17 @@ local ents = {
     [60] = { name = 'Logging Point',    x = 45, y = -4, z = 0, st = 0, sid = 0x01000060, gathers = 0 },
     [70] = { name = 'Excavation Point', x = 200, y = 200, z = 0, st = 0, sid = 0x01000070, gathers = 0 },
     [51] = { name = 'Mining Point',     x = 520, y = 6,  z = 0, st = 0, sid = 0x01000051, gathers = 0 },
+    -- Monsters (spawn flag 0x10). claim = server id of the claimer, tgt = index it's attacking.
+    [80] = { name = 'Forest Hare', x = 20,  y = -8, z = 0, st = 0, sid = 0x01000080, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 10 },
+    [81] = { name = 'Forest Hare', x = 515, y = -5, z = 0, st = 0, sid = 0x01000081, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 10 },
+    [82] = { name = 'Bumblebee',   x = 35,  y = 4,  z = 0, st = 0, sid = 0x01000082, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 10 },
+    [83] = { name = 'Goblin Thug', x = 45,  y = 8,  z = 0, st = 0, sid = 0x01000083, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 5, aggro = 9, hits = 8 },
+    [84] = { name = 'Forest Hare', x = 10,  y = 6,  z = 0, st = 1, sid = 0x01000084, mob = true, hp = 70, claim = 0x9999, tgt = 0, dmg = 10 },
 };
+for _, e in pairs(ents) do e.home = { e.x, e.y }; end
+local me_hp, me_tp, locked = 100, 0, 0
+local fight = nil   -- index of the monster we're meleeing
+local next_swing = 0
 
 
 local item_ids = { ['pickaxe'] = 605, ['hatchet'] = 1021, ['sickle'] = 1020, ['wind crystal'] = 4097, ['arrowwood log'] = 688, ['gysahl greens'] = 4545 };
@@ -89,9 +99,12 @@ AshitaCore = {
     GetMemoryManager = function () return {
         GetParty = function () return {
             GetMemberTargetIndex = function () return 1; end,
-            GetMemberServerId = function () return ents[1].sid; end,
+            GetMemberServerId = function (_, k) return (k == nil or k == 0) and ents[1].sid or 0; end,
             GetMemberZone = function () return 196; end,
             GetMemberName = function () return 'Testchar'; end,
+            GetMemberHPPercent = function () return math.floor(me_hp); end,
+            GetMemberMPPercent = function () return 100; end,
+            GetMemberTP = function () return me_tp; end,
         }; end,
         GetPlayer = function () return { GetIsZoning = function () return zoning() and 1 or 0; end }; end,
         GetEntity = function () return {
@@ -103,6 +116,15 @@ AshitaCore = {
             GetLocalPositionY = function (_, i) return zoning() and 0 or ents[i].y; end,
             GetLocalPositionZ = function (_, i) return zoning() and 0 or ents[i].z; end,
             GetServerId = function (_, i) return ents[i].sid; end,
+            GetSpawnFlags = function (_, i) local e = ents[i]; return (i == 1) and 0x01 or (e.mob and 0x10 or 0x02); end,
+            GetClaimStatus = function (_, i) return ents[i].claim or 0; end,
+            GetHPPercent = function (_, i) return ents[i].hp or 100; end,
+            GetTargetedIndex = function (_, i) return ents[i].tgt or 0; end,
+        }; end,
+        GetTarget = function () return {
+            SetTarget = function (_, i) print(('  [game] target -> %s (#%d)'):fmt(ents[i] and ents[i].name or '?', i)); end,
+            GetTargetIndex = function () return fight or 0; end,
+            GetLockedOnFlags = function () return locked; end,
         }; end,
         GetAutoFollow = function () return {
             SetFollowDeltaX = function (_, v) run.dx = v; end,
@@ -122,7 +144,17 @@ AshitaCore = {
     GetChatManager = function () return {
         QueueCommand = function (_, _, c)
             print('  [game] command ' .. c);
-            if (c == '/mount chocobo') then
+            if (c == '/lockon') then
+                locked = 1;
+            elseif (c == '/heal') then
+                ents[1].st = (ents[1].st == 33) and 0 or 33;
+                print('  [game] ' .. (ents[1].st == 33 and 'resting' or 'stood up') .. (' at %d%% HP'):fmt(me_hp));
+            elseif (c:match('^/ws')) then
+                if (fight and me_tp >= 1000) then
+                    ents[fight].hp = math.max(0, ents[fight].hp - 30); me_tp = 0;
+                    print(('  [game] WEAPON SKILL on %s -> %d%%'):fmt(ents[fight].name, ents[fight].hp));
+                end
+            elseif (c == '/mount chocobo') then
                 ents[1].st = 5;
             elseif (c == '/dig') then
                 local me = ents[1];
@@ -180,6 +212,20 @@ AshitaCore = {
                     ents[1].st = 0;
                     say('Your woodworking skill rises 0.1 points.');
                 end);
+            elseif (id == 0x01A) then
+                local idx, action = r16(0x08), r16(0x0A);
+                local mob = ents[idx];
+                if (action == 2) then
+                    if (mob == nil or not mob.mob) then return; end
+                    if (r32(0x04) ~= mob.sid) then print('  [game] attack: wrong server id'); return; end
+                    if (dist(ents[1], mob) > 4.5) then say('Target out of range.'); return; end
+                    print(('  [game] ENGAGE %s at %.1f yalms'):fmt(mob.name, dist(ents[1], mob)));
+                    ents[1].st = 1; fight = idx; locked = 0;
+                    mob.st, mob.claim, mob.tgt = 1, ents[1].sid, 1;
+                elseif (action == 4) then
+                    print('  [game] disengage');
+                    ents[1].st = 0; fight = nil;
+                end
             elseif (id == 0x110) then
                 print(('  [game] fishing action mode %d, stamina %d, key %X'):fmt(p[0x0E + 1], r32(0x08), r32(0x10)));
                 if (r32(0x10) == fishing_key and p[0x0E + 1] == 3) then
@@ -212,6 +258,51 @@ while (now() < 400) do
         if (timers[i].at <= t) then local f = timers[i].fn; table.remove(timers, i); f(); end
     end
     check_zone_lines(t);
+    -- Aggressive monsters attack when you come close.
+    for i, e in pairs(ents) do
+        if (e.mob and e.aggro and e.st == 0 and e.hp > 0 and dist(ents[1], e) < e.aggro) then
+            e.st, e.tgt, e.claim = 1, 1, ents[1].sid;
+            print(('  [game] %s AGGROES you'):fmt(e.name));
+        end
+    end
+    -- Monsters fighting you chase you (4 yalms/s) and give up if you get 30+ yalms away (or zone).
+    for i, e in pairs(ents) do
+        if (e.mob and e.tgt == 1 and e.st == 1 and e.hp > 0 and i ~= fight) then
+            local d = dist(ents[1], e);
+            if (d > 30 or zone.dest ~= nil) then
+                print(('  [game] %s loses interest and goes home'):fmt(e.name));
+                e.x, e.y, e.st, e.tgt, e.claim, e.hp = e.home[1], e.home[2], 0, 0, 0, 100;
+            elseif (d > 2.5) then
+                e.x = e.x + (ents[1].x - e.x) / d * 4 * dt;
+                e.y = e.y + (ents[1].y - e.y) / d * 4 * dt;
+            end
+        end
+    end
+    -- Monsters fighting you hit you once a second (when close).
+    for i, e in pairs(ents) do
+        if (e.mob and e.tgt == 1 and e.st == 1 and e.hp > 0 and t >= (e.next_hit or 0) and dist(ents[1], e) < 5) then
+            e.next_hit = t + 1.0;
+            me_hp = math.max(1, me_hp - (e.hits or 2));
+            if (ents[1].st == 33) then ents[1].st = 0; print('  [game] resting interrupted'); end
+        end
+    end
+    -- Your auto-attack: a swing every 0.5 s while engaged and in range.
+    if (fight and ents[1].st == 1 and t >= next_swing) then
+        next_swing = t + 0.5;
+        local m = ents[fight];
+        if (m and dist(ents[1], m) <= 4.5 and m.hp > 0) then
+            m.hp = math.max(0, m.hp - m.dmg); me_tp = math.min(3000, me_tp + 150);
+        end
+    end
+    if (fight and ents[fight] and ents[fight].hp <= 0 and ents[fight].st ~= 3) then
+        local m, mi = ents[fight], fight;
+        m.st, m.tgt = 3, 0;
+        print(('  [game] %s DEFEATED (you: %d%% HP)'):fmt(m.name, me_hp));
+        ents[1].st = 0; fight = nil; locked = 0;
+        after(3, function () ents[mi] = nil; end);
+        after(25, function () m.x, m.y, m.hp, m.st, m.claim, m.tgt, m.next_hit = m.home[1], m.home[2], 100, 0, 0, 0, nil; ents[mi] = m; end);
+    end
+    if (ents[1].st == 33) then me_hp = math.min(100, me_hp + 10 * dt); end
     if (zone.dest ~= nil and t >= zone.loading_until) then
         ents[1].x, ents[1].y = zone.dest[1], zone.dest[2];
         zone.dest = nil;

@@ -34,6 +34,8 @@ local link = {
     next_try   = 0,
     last_state = 0,
     watch_ents  = {},   -- lowercase name -> true
+    watch_mobs  = {},   -- lowercase monster name -> true
+    attackers   = false, -- also report any monster that's fighting us or claimed by our party
     watch_items = {},   -- list of item names
     connected_once = false,
 };
@@ -177,14 +179,42 @@ local function snapshot()
         items[name:lower()] = id and item_count(id) or -1;   -- -1 = unknown item name
     end
 
+    local party = mm():GetParty();
+    local my_id = player_server_id();
+    local party_ids = {};
+    for k = 0, 5 do
+        local sid = party:GetMemberServerId(k);
+        if (sid ~= nil and sid ~= 0) then party_ids[sid] = true; end
+    end
+
     local ents = {};
-    if (next(link.watch_ents) ~= nil) then
+    local want_mobs = next(link.watch_mobs) ~= nil or link.attackers;
+    if (next(link.watch_ents) ~= nil or want_mobs) then
         for i = 1, 0x3FF do
             if (is_valid(i)) then
                 local n = ent:GetName(i);
-                if (n ~= nil and link.watch_ents[n:lower()]) then
+                local key = n and n:lower();
+                if (key ~= nil and link.watch_ents[key]) then
                     local ex, ey, ez = pos(i);
                     table.insert(ents, { i = i, n = n, p = { ex, ey, ez }, d = math.sqrt(ent:GetDistance(i)) });
+                elseif (key ~= nil and want_mobs) then
+                    -- Monsters: neither a player (0x01) nor an NPC (0x02).
+                    local flags = ent:GetSpawnFlags(i);
+                    if (bit.band(flags, 0x03) == 0) then
+                        local claim = ent:GetClaimStatus(i);
+                        local claim_kind = (claim == 0) and 0 or (party_ids[claim] and 1 or 2);   -- 0 none, 1 us/party, 2 someone else
+                        local targets_me = ent:GetTargetedIndex(i) == idx;
+                        local st = ent:GetStatus(i);
+                        local fighting_us = (claim_kind == 1) or (targets_me and st == 1);
+                        local d = math.sqrt(ent:GetDistance(i));
+                        if (d <= 50 and (link.watch_mobs[key] or (link.attackers and fighting_us))) then
+                            local ex, ey, ez = pos(i);
+                            table.insert(ents, {
+                                i = i, n = n, p = { ex, ey, ez }, d = d, mob = true,
+                                hpp = ent:GetHPPercent(i), st = st, claim = claim_kind, me = targets_me,
+                            });
+                        end
+                    end
                 end
             end
         end
@@ -198,6 +228,10 @@ local function snapshot()
         idx    = idx,
         pos    = { x, y, z },
         free   = inv:GetContainerCountMax(0) - inv:GetContainerCount(0),
+        hpp    = party:GetMemberHPPercent(0),
+        mpp    = party:GetMemberMPPercent(0),
+        tp     = party:GetMemberTP(0),
+        target = mm():GetTarget():GetTargetIndex(0),
         items  = items,
         ents   = ents,
     });
@@ -212,7 +246,45 @@ local handlers = {};
 function handlers.watch(m)
     link.watch_ents = {};
     for _, n in ipairs(m.ents or {}) do link.watch_ents[n:lower()] = true; end
+    link.watch_mobs = {};
+    for _, n in ipairs(m.mobs or {}) do link.watch_mobs[n:lower()] = true; end
+    link.attackers = m.attackers == true;
     link.watch_items = m.items or {};
+end
+
+-- Combat ----------------------------------------------------------------------------------------
+
+local function send_action(index, action_id)
+    local e = mm():GetEntity();
+    local p = new_packet(0x01A, 0x1C);
+    u32(p, 0x04, e:GetServerId(index));
+    u16(p, 0x08, index);
+    u16(p, 0x0A, action_id);
+    send_packet(0x01A, p);
+end
+
+-- Select a target (so <t> commands and the target window point at it).
+function handlers.target(m)
+    mm():GetTarget():SetTarget(m.i, true);
+end
+
+-- Engage (0x01A action 2), the same request the client sends for /attack.
+function handlers.attack(m)
+    mm():GetTarget():SetTarget(m.i, true);
+    send_action(m.i, 0x02);
+end
+
+-- Disengage (0x01A action 4).
+function handlers.attack_off(m)
+    send_action(m.i or player_index(), 0x04);
+end
+
+-- Turn on the game's own lock-on (keeps the character facing the target) if it isn't on.
+function handlers.lockon()
+    local ok, flags = pcall(function () return mm():GetTarget():GetLockedOnFlags(); end);
+    if (ok and flags == 0) then
+        AshitaCore:GetChatManager():QueueCommand(1, '/lockon');
+    end
 end
 
 function handlers.run(m)

@@ -110,6 +110,7 @@ public sealed class MainForm : Form
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(BuildGatheringTab());
         tabs.TabPages.Add(BuildRoutesTab());
+        tabs.TabPages.Add(BuildFarmTab());
         tabs.TabPages.Add(BuildFishingTab());
         tabs.TabPages.Add(BuildDigTab());
         tabs.TabPages.Add(BuildCraftTab());
@@ -224,6 +225,50 @@ public sealed class MainForm : Form
         return page;
     }
 
+    /// <summary>A drop-down of saved routes that refreshes itself whenever it's opened.</summary>
+    private static ComboBox RoutePicker(string current, Action<string> set)
+    {
+        var routes = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        void Fill()
+        {
+            var keep = routes.SelectedItem as string ?? current;
+            routes.Items.Clear();
+            foreach (var n in RouteStore.List()) routes.Items.Add(n);
+            if (!string.IsNullOrEmpty(keep) && routes.Items.Contains(keep)) routes.SelectedItem = keep;
+        }
+        Fill();
+        routes.DropDown += (_, _) => Fill();
+        routes.SelectedIndexChanged += (_, _) => { if (routes.SelectedItem is string n) set(n); };
+        return routes;
+    }
+
+    private TabPage BuildFarmTab()
+    {
+        var page = new TabPage("Farming");
+        var g = Grid(page);
+        Row(g, "Monsters to hunt", Text_(cfg.FarmTargets, 360, v => cfg.FarmTargets = v));
+        Note(g, "Exact names, comma separated, e.g. \"Forest Hare, Bumblebee\". Monsters claimed by someone else are left alone.");
+        Row(g, "Detection distance (yalms)", Num(cfg.FarmDetect, 3, 50, 0, v => cfg.FarmDetect = v));
+
+        var routes = RoutePicker(cfg.FarmRouteName, n => cfg.FarmRouteName = n);
+        var useRoute = Check("Patrol a saved route (otherwise stay where you start)", cfg.FarmUseRoute, v => cfg.FarmUseRoute = v);
+        void UpdateMode() => routes.Enabled = useRoute.Checked;
+        useRoute.CheckedChanged += (_, _) => UpdateMode();
+        UpdateMode();
+        Row(g, null, useRoute);
+        Row(g, "Route", routes);
+
+        Row(g, null, Check("Fight back against anything that attacks me", cfg.FarmFightBack, v => cfg.FarmFightBack = v));
+        Row(g, "Melee range (yalms)", Num(cfg.FarmMeleeRange, 1, 6, 1, v => cfg.FarmMeleeRange = v));
+        Row(g, "Weapon skill (blank = none)", Text_(cfg.FarmWeaponskill, 200, v => cfg.FarmWeaponskill = v));
+        Row(g, "Use weapon skill at TP", Num(cfg.FarmWsTp, 1000, 3000, 0, v => cfg.FarmWsTp = (int)v));
+        Row(g, "Rest (/heal) when HP below % (0 = never)", Num(cfg.FarmRestBelow, 0, 99, 0, v => cfg.FarmRestBelow = (int)v));
+        Row(g, "Rest until HP %", Num(cfg.FarmRestUntil, 10, 100, 0, v => cfg.FarmRestUntil = (int)v));
+        Row(g, "Stop after kills (0 = never)", Num(cfg.FarmMaxKills, 0, 100000, 0, v => cfg.FarmMaxKills = (int)v));
+        Row(g, null, StartButton("Start farming", s => new FarmJob(s, cfg)));
+        return page;
+    }
+
     private TabPage BuildFishingTab()
     {
         var page = new TabPage("Fishing");
@@ -247,17 +292,7 @@ public sealed class MainForm : Form
 
         // Where to ride between digs: randomly around the start spot, or along a saved route.
         var roam = Num(cfg.DigRadius, 8, 80, 0, v => cfg.DigRadius = v);
-        var routes = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-        void FillRoutes()
-        {
-            var keep = cfg.DigRouteName;
-            routes.Items.Clear();
-            foreach (var n in RouteStore.List()) routes.Items.Add(n);
-            if (keep != "" && routes.Items.Contains(keep)) routes.SelectedItem = keep;
-        }
-        FillRoutes();
-        routes.DropDown += (_, _) => FillRoutes();
-        routes.SelectedIndexChanged += (_, _) => { if (routes.SelectedItem is string n) cfg.DigRouteName = n; };
+        var routes = RoutePicker(cfg.DigRouteName, n => cfg.DigRouteName = n);
         var useRoute = Check("Ride a saved route between digs (instead of roaming randomly)", cfg.DigUseRoute, v => cfg.DigUseRoute = v);
         void UpdateMode() { routes.Enabled = useRoute.Checked; roam.Enabled = !useRoute.Checked; }
         useRoute.CheckedChanged += (_, _) => UpdateMode();

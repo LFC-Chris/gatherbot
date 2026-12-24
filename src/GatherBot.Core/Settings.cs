@@ -41,6 +41,19 @@ public sealed class BotSettings
     public bool DigUseRoute { get; set; } = false;
     public string DigRouteName { get; set; } = "";
 
+    // Farming
+    public string FarmTargets { get; set; } = "";
+    public bool FarmUseRoute { get; set; } = false;
+    public string FarmRouteName { get; set; } = "";
+    public double FarmDetect { get; set; } = 15.0;
+    public double FarmMeleeRange { get; set; } = 3.0;
+    public bool FarmFightBack { get; set; } = true;
+    public string FarmWeaponskill { get; set; } = "";
+    public int FarmWsTp { get; set; } = 1000;
+    public int FarmRestBelow { get; set; } = 40;
+    public int FarmRestUntil { get; set; } = 95;
+    public int FarmMaxKills { get; set; } = 0;
+
     // Crafting
     public string CraftCrystal { get; set; } = "Wind Crystal";
     public string CraftIngredients { get; set; } = "Arrowwood Log";

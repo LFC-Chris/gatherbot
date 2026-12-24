@@ -9,6 +9,16 @@ public sealed class Ent
     public string Name;
     public double X, Y, Z;
     public double Distance;
+
+    // Monsters only (IsMob): HP %, status (0 idle, 1 fighting, 2/3 dead), claim and whether it's attacking us.
+    public bool IsMob;
+    public int Hpp = 100;
+    public int Status;
+    /// <summary>0 unclaimed, 1 claimed by you or your party, 2 claimed by someone else.</summary>
+    public int Claim;
+    public bool TargetsMe;
+
+    public bool Alive => Hpp > 0 && Status != 2 && Status != 3;
 }
 
 /// <summary>Latest snapshot of one character, sent by the bridge ~10 times a second.</summary>
@@ -20,6 +30,8 @@ public sealed class GameState
     public int Index;
     public double X, Y, Z;
     public int FreeSlots = 99;
+    public int Hpp = 100, Mpp = 100, Tp;
+    public int TargetIndex;
     public Dictionary<string, int> Items = new(StringComparer.OrdinalIgnoreCase);
     public List<Ent> Ents = new();
     public double ReceivedAt;
@@ -35,6 +47,10 @@ public sealed class GameState
         if (m.TryGetProperty("status", out v)) s.Status = v.GetInt32();
         if (m.TryGetProperty("idx", out v)) s.Index = v.GetInt32();
         if (m.TryGetProperty("free", out v)) s.FreeSlots = v.GetInt32();
+        if (m.TryGetProperty("hpp", out v)) s.Hpp = v.GetInt32();
+        if (m.TryGetProperty("mpp", out v)) s.Mpp = v.GetInt32();
+        if (m.TryGetProperty("tp", out v)) s.Tp = v.GetInt32();
+        if (m.TryGetProperty("target", out v)) s.TargetIndex = v.GetInt32();
         if (m.TryGetProperty("pos", out v) && v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 3)
         {
             s.X = v[0].GetDouble(); s.Y = v[1].GetDouble(); s.Z = v[2].GetDouble();
@@ -52,6 +68,11 @@ public sealed class GameState
                     Name = e.GetProperty("n").GetString(),
                     X = p[0].GetDouble(), Y = p[1].GetDouble(), Z = p[2].GetDouble(),
                     Distance = e.GetProperty("d").GetDouble(),
+                    IsMob = e.TryGetProperty("mob", out var mob) && mob.ValueKind == JsonValueKind.True,
+                    Hpp = e.TryGetProperty("hpp", out var hpp) ? hpp.GetInt32() : 100,
+                    Status = e.TryGetProperty("st", out var est) ? est.GetInt32() : 0,
+                    Claim = e.TryGetProperty("claim", out var cl) ? cl.GetInt32() : 0,
+                    TargetsMe = e.TryGetProperty("me", out var me) && me.ValueKind == JsonValueKind.True,
                 });
             }
         return s;
@@ -77,6 +98,9 @@ public static class GameActions
     public static void Synth(this IGame g, string crystal, IEnumerable<string> ings) => g.Send(new { t = "synth", crystal, ings = ings.ToArray() });
     public static void FishEnd(this IGame g, long special) => g.Send(new { t = "fish_end", special });
     public static void Echo(this IGame g, string text) => g.Send(new { t = "echo", m = text });
+    public static void Attack(this IGame g, int index) => g.Send(new { t = "attack", i = index });
+    public static void AttackOff(this IGame g, int index) => g.Send(new { t = "attack_off", i = index });
+    public static void LockOn(this IGame g) => g.Send(new { t = "lockon" });
     public static double DistanceTo(this IGame g, double x, double y, double z) => Util.Dist(g.State.X, g.State.Y, g.State.Z, x, y, z);
 }
 

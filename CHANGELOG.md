@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+- New **Farming** tab: list monster names to hunt, and the bot patrols a saved route (or stays where you start) and fights any of them that come within the detection distance.
+  - Leaves monsters claimed by someone else alone.
+  - Engages the same way /attack does, keeps facing the target with the game's lock-on, and stays in melee range.
+  - Optional weapon skill at the TP you choose, fight back against anything that attacks you, and rest (/heal) when HP gets low.
+  - Crosses zone lines in the route, like gathering and digging.
+- The gbbridge addon now reports monster HP, claim and who they're attacking, plus your HP/MP/TP (it updates itself when it connects).
+- "Pause while engaged in combat" no longer pauses farming (it still pauses everything else).
+
 ## 1.3.0
 - Chocobo digging can ride a saved route between digs instead of roaming randomly: tick "Ride a saved route between digs" on the Chocobo Dig tab and pick a route. It digs every 6+ yalms along the route, crosses any zone lines in it, and loops or goes back and forth like the Routes tab.
 - Routes and route digging now share the same route-following code, so both behave the same way at zone lines and when stuck.

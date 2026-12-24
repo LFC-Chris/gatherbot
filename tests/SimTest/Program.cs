@@ -71,6 +71,35 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
+if (scenario == "farm")
+{
+    Console.WriteLine("== F1. Record a patrol route across the zone line (map 1 -> map 2)");
+    Console.WriteLine("   start recording: " + (s.StartRecording("patrol") ?? "ok"));
+    WalkTo(30, 0);   // (skirting the goblin for now: it aggroes within 9 yalms of (45,8))
+    s.StopRunning();
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out _) ?? "ok"));
+    // The real patrol goes past the goblin and through the zone line.
+    Console.WriteLine("   start recording: " + (s.StartRecording("patrol") ?? "ok"));
+    WalkTo(58, 0);
+    WalkThroughZoneLine(+1);
+    WalkTo(530, 0);
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out var fr) ?? $"saved {fr.Points.Count} waypoints, transitions at [{string.Join(",", fr.Transitions)}]"));
+    Flush();
+
+    Console.WriteLine("== F2. Back to map 1; farm Forest Hares along the route (fight back on, Fast Blade at 1000 TP, rest below 40%, stop at 3 kills)");
+    WalkTo(500, 0);
+    WalkThroughZoneLine(-1);
+    WalkTo(2, 0);
+    cfg.FarmTargets = "Forest Hare"; cfg.FarmUseRoute = true; cfg.FarmRouteName = "patrol"; cfg.FarmDetect = 15;
+    cfg.FarmFightBack = true; cfg.FarmWeaponskill = "Fast Blade"; cfg.FarmWsTp = 1000;
+    cfg.FarmRestBelow = 40; cfg.FarmRestUntil = 90; cfg.FarmMaxKills = 3; cfg.PauseWhenEngaged = true;
+    RunJob(new FarmJob(s, cfg), 300);
+    Console.WriteLine($"   ended at ({s.State.X:0}, {s.State.Y:0}), HP {s.State.Hpp}%");
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
 if (scenario == "digroute")
 {
     Console.WriteLine("== D1. Mount up and record a route across the zone line (map 1 -> map 2)");

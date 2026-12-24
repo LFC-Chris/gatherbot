@@ -98,7 +98,8 @@ public sealed class Session : IGame, IDisposable
     {
         if (Recorder != null) { Log("Stop recording before starting a job."); return; }
         StopJob("(switching)", quiet: job == null);
-        Send(new { t = "watch", ents = newJob.WatchEntities.ToArray(), items = newJob.WatchItems.ToArray() });
+        Send(new { t = "watch", ents = newJob.WatchEntities.ToArray(), items = newJob.WatchItems.ToArray(),
+                   mobs = newJob.WatchMobs.ToArray(), attackers = newJob.WatchAttackers });
         pendingSince = Now;
         pendingJob = newJob;
     }
@@ -279,7 +280,7 @@ public sealed class Session : IGame, IDisposable
             return;
         }
         if (s.Status == 2 || s.Status == 3) { StopJob("(you died)"); return; }
-        if (cfg.PauseWhenEngaged && s.Status == 1)
+        if (cfg.PauseWhenEngaged && s.Status == 1 && !j.HandlesCombat)
         {
             if (!Paused) { this.StopRunning(); Log("Paused: engaged in combat. Will resume when you disengage."); }
             Paused = true;

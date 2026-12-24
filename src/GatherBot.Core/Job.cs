@@ -35,6 +35,13 @@ public abstract class Job
     /// <summary>True for jobs that expect to pass through zone lines (routes). Others stop on zoning.</summary>
     public virtual bool HandlesZoning => false;
 
+    /// <summary>True for jobs that fight on purpose (farming); the "pause while engaged" safety skips them.</summary>
+    public virtual bool HandlesCombat => false;
+
+    /// <summary>Monster names the bridge should report, and whether to also report anything attacking us.</summary>
+    public virtual IEnumerable<string> WatchMobs => Array.Empty<string>();
+    public virtual bool WatchAttackers => false;
+
     /// <summary>Called once the bridge has sent a state that includes the watched items.</summary>
     public virtual string Start() => null;   // null = OK, otherwise the reason it can't start
     public virtual void Stop() { G.StopRunning(); }
