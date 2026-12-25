@@ -71,6 +71,22 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
+if (scenario == "breaks")
+{
+    Console.WriteLine("== B1. Fishing: 8 casts, recast 1 s + random 2-5 s, breaks every 0.3-0.4 min for 6-10 s");
+    cfg.JitterMin = 2; cfg.Jitter = 5; cfg.FishRecast = 1; cfg.FishMaxCasts = 8; cfg.FishCatchMin = 1; cfg.FishCatchMax = 2;
+    cfg.BreaksEnabled = true; cfg.BreakEveryMin = 0.3; cfg.BreakEveryMax = 0.4; cfg.BreakLengthMin = 6; cfg.BreakLengthMax = 10;
+    RunJob(new FishJob(s, cfg), 240);
+
+    Console.WriteLine("== B2. Chocobo digging (random roaming): 5 digs, cooldown 4 s + random 2-5 s, no breaks");
+    cfg.BreaksEnabled = false; cfg.DigUseRoute = false; cfg.DigCooldown = 4; cfg.DigStep = 6; cfg.DigMax = 5;
+    s.Command("/mount chocobo"); Thread.Sleep(500);
+    RunJob(new DigJob(s, cfg), 120);
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
 if (scenario == "long")
 {
     Console.WriteLine("== L1. Record the short route, then farm on it for 8 minutes with everything on");

@@ -294,6 +294,7 @@ public sealed class Session : IGame, IDisposable
                 else
                 {
                     job = pj; StartedAt = now; Paused = false;
+                    OnBreakUntil = 0; nextBreakAt = 0;
                     Log($"Started {pj.Describe()}.");
                     this.Echo($"Started {pj.Describe()}.");
                 }
@@ -336,8 +337,42 @@ public sealed class Session : IGame, IDisposable
         if (j is not CraftJob && s.FreeSlots < cfg.MinFreeSlots) { StopJob("(inventory full)"); return; }
         if (j.RequestStop != null) { StopJob(j.RequestStop); return; }
 
+        // Breaks: now and then, stop at a safe point for a random while.
+        if (OnBreakUntil > 0)
+        {
+            bool attacked = s.Status == 1 || s.Ents.Any(e => e.IsMob && e.TargetsMe && e.Status == 1);
+            if (now < OnBreakUntil && !attacked) return;
+            Log(attacked ? "Break cut short: something is attacking you." : "Break over; carrying on.");
+            OnBreakUntil = 0;
+            ScheduleBreak(now);
+            j.OnResume(now);
+        }
+        else if (cfg.BreaksEnabled)
+        {
+            if (nextBreakAt == 0) ScheduleBreak(now);
+            if (now >= nextBreakAt && j.AtSafePoint && (s.Status == 0 || s.Status == 5))
+            {
+                double len = Util.Rand(Math.Min(cfg.BreakLengthMin, cfg.BreakLengthMax), Math.Max(cfg.BreakLengthMin, cfg.BreakLengthMax));
+                OnBreakUntil = now + len;
+                this.StopRunning();
+                Log($"Taking a {len:0} s break.");
+                return;
+            }
+        }
+        else nextBreakAt = 0;
+
         var r = j.Tick(now);
         if (r.Action == TickAction.Stop || r.Action == TickAction.Done) StopJob(r.Reason);
+    }
+
+    private double nextBreakAt;
+    /// <summary>Session time a break ends (0 = not on a break).</summary>
+    public double OnBreakUntil { get; private set; }
+
+    private void ScheduleBreak(double now)
+    {
+        double mins = Util.Rand(Math.Min(cfg.BreakEveryMin, cfg.BreakEveryMax), Math.Max(cfg.BreakEveryMin, cfg.BreakEveryMax));
+        nextBreakAt = now + Math.Max(0.1, mins) * 60;
     }
 
     private void Close()

@@ -43,6 +43,8 @@ public sealed class FarmJob : Job
     public override string Name => "farm";
     public override bool HandlesZoning => useRoute;
     public override bool HandlesCombat => true;
+    public override bool AtSafePoint => state == "travel" && follow?.Crossing != true && trusts?.Busy != true;
+    public override void OnResume(double now) { follow?.ResetProgress(now); }
     public override IEnumerable<string> WatchMobs => targets;
     public override bool WatchAttackers => Cfg.FarmFightBack;
     public override string Describe() =>
@@ -317,7 +319,7 @@ public sealed class FarmJob : Job
                 mob = -1;
                 follow?.Rejoin(now);
                 Set("travel", now);
-                WaitUntil = now + Util.Rand(1.0, 1.0 + Cfg.Jitter);
+                WaitUntil = now + 1.0 + Cfg.RandomDelay();
                 return TickResult.None;
             }
         }

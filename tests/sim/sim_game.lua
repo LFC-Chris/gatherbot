@@ -25,6 +25,9 @@ end
 local t0 = socket.gettime();
 local function now() return socket.gettime() - t0; end
 ashita = { time = { clock = function () return { ms = now() * 1000 }; end }, events = {} };
+-- Timestamp everything the sim prints (seconds since start), so tests can read the gaps between actions.
+local raw_print = print;
+print = function (text) raw_print(('[%7.1f] %s'):format(now(), tostring(text))); end
 local handlers = {};
 function ashita.events.register(name, _, fn) handlers[name] = fn; end
 

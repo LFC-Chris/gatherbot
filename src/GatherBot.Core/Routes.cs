@@ -409,6 +409,8 @@ public sealed class RouteJob : Job
     }
     public override IEnumerable<string> WatchEntities => HelmJob.Types.Values.Select(t => t.Point).Distinct();
     public override IEnumerable<string> WatchItems => HelmJob.Types.Values.Select(t => t.Tool).Distinct();
+    public override bool AtSafePoint => sub == null && follow?.Crossing != true;
+    public override void OnResume(double now) { follow?.ResetProgress(now); }
 
     public override string StatsText()
     {

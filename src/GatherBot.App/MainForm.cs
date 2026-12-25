@@ -450,7 +450,14 @@ public sealed class MainForm : Form
         Row(g, "Stop when free slots below", Num(cfg.MinFreeSlots, 0, 80, 0, v => cfg.MinFreeSlots = (int)v));
         Row(g, null, Check("Pause while engaged in combat", cfg.PauseWhenEngaged, v => cfg.PauseWhenEngaged = v));
         Row(g, "Stop after N minutes (0 = never)", Num(cfg.MaxMinutes, 0, 10000, 0, v => cfg.MaxMinutes = (int)v));
-        Row(g, "Random extra delay (s)", Num(cfg.Jitter, 0, 5, 1, v => cfg.Jitter = v));
+        Row(g, "Random extra delay, from (s)", Num(cfg.JitterMin, 0, 60, 1, v => cfg.JitterMin = v));
+        Row(g, "Random extra delay, to (s)", Num(cfg.Jitter, 0, 60, 1, v => cfg.Jitter = v));
+        Note(g, "Added to every wait between actions (gathering attempts, digs, casts, synths, after kills), picked fresh each time.");
+        Row(g, null, Check("Take breaks now and then (only at a safe moment)", cfg.BreaksEnabled, v => cfg.BreaksEnabled = v));
+        Row(g, "Break every, from (minutes)", Num(cfg.BreakEveryMin, 0.5, 600, 1, v => cfg.BreakEveryMin = v));
+        Row(g, "Break every, to (minutes)", Num(cfg.BreakEveryMax, 0.5, 600, 1, v => cfg.BreakEveryMax = v));
+        Row(g, "Break length, from (s)", Num(cfg.BreakLengthMin, 5, 3600, 0, v => cfg.BreakLengthMin = v));
+        Row(g, "Break length, to (s)", Num(cfg.BreakLengthMax, 5, 3600, 0, v => cfg.BreakLengthMax = v));
         Row(g, "Port (restart app; /gbb port <n> in game)", Num(cfg.Port, 1024, 65535, 0, v => cfg.Port = (int)v));
         var save = new Button { Text = "Save settings", Width = 130, Margin = new Padding(3, 10, 3, 3) };
         save.Click += (_, _) => SaveSettings();
@@ -477,7 +484,7 @@ public sealed class MainForm : Form
         public Session S;
         public override string ToString()
         {
-            var tag = S.Recorder != null ? "recording" : S.Job != null ? (S.Paused ? $"{S.Job.Name}, paused" : S.Job.Name) : "idle";
+            var tag = S.Recorder != null ? "recording" : S.Job != null ? (S.Paused ? $"{S.Job.Name}, paused" : S.OnBreakUntil > 0 ? $"{S.Job.Name}, on break" : S.Job.Name) : "idle";
             var bv = Updater.ParseVersion(S.BridgeVersion);
             var app = Updater.AppVersion();
             var old = bv != null && app.Major + app.Minor + Math.Max(app.Build, 0) > 0 && bv < app ? "  [old bridge]" : "";
@@ -537,7 +544,8 @@ public sealed class MainForm : Form
         {
             var mins = (s.Now - s.StartedAt) / 60;
             lblRunning.ForeColor = Color.ForestGreen;
-            lblRunning.Text = $"{s.Name}: running {job.Describe()}  ({mins:0.0} min){(s.Paused ? "  [PAUSED]" : "")}";
+            var brk = s.OnBreakUntil > 0 ? $"  [ON BREAK {Math.Max(0, s.OnBreakUntil - s.Now):0}s]" : "";
+            lblRunning.Text = $"{s.Name}: running {job.Describe()}  ({mins:0.0} min){(s.Paused ? "  [PAUSED]" : "")}{brk}";
             lblStatus.Text = job.StatusText;
             lblStats.Text = job.StatsText();
         }

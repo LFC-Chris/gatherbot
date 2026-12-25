@@ -11,7 +11,7 @@ public sealed class DigJob : Job
     private const string Greens = "Gysahl Greens";
     public int Digs, Found, Nothing;
     private string state = "dig";
-    private double lastDig, moveStart;
+    private double lastDig, moveStart, digReadyAt;
     private (double X, double Y, double Z) anchor, lastSpot, waypoint;
     private readonly bool useRoute;
     private readonly string routeName;
@@ -83,7 +83,7 @@ public sealed class DigJob : Job
                 lastDig = now;
                 lastSpot = (s.X, s.Y, s.Z);
                 state = "settle";
-                WaitUntil = now + Util.Rand(2.0, 2.0 + Cfg.Jitter);
+                WaitUntil = now + 2.0 + Cfg.RandomDelay();
                 StatusText = $"Digging... ({greens} greens left)";
                 break;
 
@@ -96,7 +96,7 @@ public sealed class DigJob : Job
 
             case "move":
                 double moved = Util.Dist(s.X, s.Y, s.Z, lastSpot.X, lastSpot.Y, lastSpot.Z);
-                if (moved >= Cfg.DigStep) { G.StopRunning(); state = "cooldown"; break; }
+                if (moved >= Cfg.DigStep) { G.StopRunning(); EnterCooldown(); break; }
                 if (follow != null)
                 {
                     var res = follow.Step(now);
@@ -114,11 +114,11 @@ public sealed class DigJob : Job
                 break;
 
             case "cooldown":
-                double ready = lastDig + Cfg.DigCooldown;
-                if (now < ready)
+                // The random extra delay is picked once per dig (EnterCooldown), so it really applies.
+                if (now < digReadyAt)
                 {
-                    StatusText = $"Cooldown {ready - now:0}s";
-                    WaitUntil = Math.Min(ready + Util.Rand(0.2, Math.Max(0.2, Cfg.Jitter)), now + 0.5);
+                    StatusText = $"Cooldown {digReadyAt - now:0}s";
+                    WaitUntil = Math.Min(digReadyAt, now + 0.5);
                     break;
                 }
                 state = "dig";
@@ -127,11 +127,20 @@ public sealed class DigJob : Job
         return TickResult.None;
     }
 
+    private void EnterCooldown()
+    {
+        digReadyAt = lastDig + Cfg.DigCooldown + Cfg.RandomDelay();
+        state = "cooldown";
+    }
+
+    public override bool AtSafePoint => state == "cooldown" || state == "dig";
+    public override void OnResume(double now) { follow?.ResetProgress(now); moveStart = now; }
+
     public override void OnText(string msg)
     {
         if (Has(msg, "obtained", "you dig up", "you find")) Found++;
         else if (msg.Contains("nothing")) Nothing++;
-        if (msg.Contains("wait longer")) lastDig = G.Now;
+        if (msg.Contains("wait longer")) { lastDig = G.Now; if (state == "cooldown") EnterCooldown(); }
         if (Has(msg, "cannot carry", "inventory is full")) RequestStop = "Inventory is full.";
     }
 }

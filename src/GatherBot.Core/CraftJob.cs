@@ -38,6 +38,7 @@ public sealed class CraftJob : Job
     public override string Name => "craft";
     public override string Describe() => $"crafting ({Cfg.CraftCrystal} + {Cfg.CraftIngredients})";
     public override IEnumerable<string> WatchItems => ingredients.Distinct(StringComparer.OrdinalIgnoreCase).Append(Cfg.CraftCrystal);
+    public override bool AtSafePoint => state == "synth";
     public override string StatsText() => $"Synths {Synths} | Success {Successes} (HQ {HQ}) | Broke {Breaks} | Skill-ups {SkillUps}";
 
     public override string Start()
@@ -67,7 +68,7 @@ public sealed class CraftJob : Job
         {
             if (Cfg.CraftCount > 0 && Synths >= Cfg.CraftCount) return TickResult.Stop($"Finished {Cfg.CraftCount} synths.");
             if (st != 0) { StatusText = "Waiting to be idle..."; WaitUntil = now + 1.0; return TickResult.None; }
-            double gap = 15.5 + Util.Rand(0.3, Math.Max(0.3, Cfg.Jitter));
+            double gap = 15.5 + Cfg.RandomDelay();   // the server needs 15 s between synths
             if (now - lastStart < gap)
             {
                 WaitUntil = lastStart + gap;
@@ -88,7 +89,7 @@ public sealed class CraftJob : Job
             if ((sawSynth && st == 0) || now - lastStart > 25.0)
             {
                 state = "synth";
-                WaitUntil = now + Util.Rand(0.5, 0.5 + Cfg.Jitter);
+                WaitUntil = now + 0.5 + Cfg.RandomDelay();
             }
         }
         return TickResult.None;

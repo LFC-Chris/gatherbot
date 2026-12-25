@@ -47,6 +47,8 @@ public sealed class HelmJob : Job
     public override IEnumerable<string> WatchEntities => new[] { PointName };
     public override IEnumerable<string> WatchItems => new[] { ToolName };
     public override string StatsText() => $"Attempts {Attempts} | Success {Success} | Fail {Fail} | Tools broken {Broke}";
+    public override bool AtSafePoint => state == "find" || state == "move";
+    public override void OnResume(double now) { progressAt = now; }
 
     public override string Start()
     {
@@ -169,7 +171,7 @@ public sealed class HelmJob : Job
                 if ((sawEvent && elapsed > 1.0) || elapsed > 8.0)
                 {
                     state = "find";
-                    WaitUntil = now + Cfg.HelmDelay + Util.Rand(0.2, Math.Max(0.2, Cfg.Jitter));
+                    WaitUntil = now + Cfg.HelmDelay + Cfg.RandomDelay();
                 }
                 return TickResult.None;
         }

@@ -9,7 +9,19 @@ public sealed class BotSettings
     public int MinFreeSlots { get; set; } = 1;
     public bool PauseWhenEngaged { get; set; } = true;
     public int MaxMinutes { get; set; } = 0;
+    /// <summary>Random extra delay range (seconds) added to the waits between actions.</summary>
+    public double JitterMin { get; set; } = 0.2;
     public double Jitter { get; set; } = 1.5;
+
+    // Breaks: now and then, stop at a safe point for a while.
+    public bool BreaksEnabled { get; set; } = false;
+    public double BreakEveryMin { get; set; } = 20;   // minutes
+    public double BreakEveryMax { get; set; } = 40;
+    public double BreakLengthMin { get; set; } = 30;  // seconds
+    public double BreakLengthMax { get; set; } = 180;
+
+    /// <summary>A random extra delay from the "Random extra delay" range.</summary>
+    public double RandomDelay() => Util.Rand(Math.Min(JitterMin, Jitter), Math.Max(JitterMin, Jitter));
     public int Port { get; set; } = 50777;
 
     // Updates

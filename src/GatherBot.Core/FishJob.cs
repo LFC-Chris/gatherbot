@@ -19,6 +19,7 @@ public sealed class FishJob : Job
     public override string Name => "fishing";
     public override string Describe() => "fishing";
     public override string StatsText() => $"Casts {Casts} | Bites {Bites} | Caught {Caught} | Lost {Lost}";
+    public override bool AtSafePoint => state == "cast";
 
     public override TickResult Tick(double now)
     {
@@ -48,7 +49,7 @@ public sealed class FishJob : Job
                 if ((sawFishing && st == 0 && e > 2.0) || (!sawFishing && e > 6.0) || e > 60.0)
                 {
                     state = "cast";
-                    WaitUntil = now + Cfg.FishRecast + Util.Rand(0, Cfg.Jitter);
+                    WaitUntil = now + Cfg.FishRecast + Cfg.RandomDelay();
                 }
                 break;
 
@@ -66,7 +67,7 @@ public sealed class FishJob : Job
                 if ((st == 0 && r > 1.5) || r > 12.0)
                 {
                     state = "cast";
-                    WaitUntil = now + Cfg.FishRecast + Util.Rand(0, Cfg.Jitter);
+                    WaitUntil = now + Cfg.FishRecast + Cfg.RandomDelay();
                 }
                 break;
         }

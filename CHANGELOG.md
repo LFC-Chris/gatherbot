@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0
+- **Random delay range:** "Random extra delay" on the Options tab is now a from/to range (up to 60 s). A fresh random amount is added to every wait between actions: gathering attempts, digs, casts, synths and after kills.
+- **Breaks:** optionally, every so often (a random number of minutes in a range you set) the bot stops for a random length of time, then carries on. It only breaks at a safe moment: never mid-trade, mid-cast, mid-synth, mid-fight or crossing a zone line. If something attacks you, the break ends early. Each break is written to the log.
+- Fixed: chocobo digging ignored the random extra delay on the dig cooldown and dug as soon as the plain cooldown ran out.
+
 ## 1.6.3
 - Farming no longer stops just because a chat line says someone's "inventory is full" (loot messages can be about other party members). It still stops when your own free slots drop below the "Stop when free slots below" setting on the Options tab.
 - While resting, the bot now always fights back if something attacks it, even with "Fight back" off. Before, it kept sitting back down and then gave up.
