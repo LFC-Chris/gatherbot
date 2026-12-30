@@ -71,6 +71,34 @@ void WalkThroughZoneLine(double dirX)
     Thread.Sleep(2000);
 }
 
+if (scenario == "waitstart")
+{
+    Console.WriteLine("== W1. Record a short route (0,0) -> (30,0)");
+    Console.WriteLine("   start recording: " + (s.StartRecording("short") ?? "ok"));
+    WalkTo(30, 0);
+    Console.WriteLine("   stop recording: " + (s.StopRecording(out _) ?? "ok"));
+    WalkTo(1, 0);
+    Console.WriteLine("== W2. Farm hares (detect 10) back and forth; wait 12-15 s at the start, or until Leaping Lizzy appears");
+    cfg.FarmTargets = "Forest Hare"; cfg.FarmDetect = 10; cfg.FarmFightBack = false; cfg.FarmUseRoute = true; cfg.FarmRouteName = "short";
+    cfg.RouteBackAndForth = true; cfg.FarmMaxKills = 0; cfg.FarmRestBelow = 0; cfg.FarmCallTrusts = false;
+    cfg.FarmWaitAtStart = true; cfg.FarmWaitMin = 12; cfg.FarmWaitMax = 15; cfg.FarmWaitForMobs = "Leaping Lizzy";
+    s.StartJob(new FarmJob(s, cfg));
+    int WaitsLogged() => s.LogLines().Count(l => l.Contains("Back at the start"));
+    var t = Stopwatch.StartNew();
+    while (WaitsLogged() < 2 && t.Elapsed.TotalSeconds < 150) Thread.Sleep(300);
+    Thread.Sleep(4000);
+    Console.WriteLine($"   second wait in progress ('{s.Job?.StatusText}'); spawning the NM");
+    s.Command("/spawnnm");
+    var t2 = Stopwatch.StartNew();
+    while (!s.LogLines().Any(l => l.Contains("Defeated Leaping Lizzy")) && t2.Elapsed.TotalSeconds < 60) Thread.Sleep(300);
+    Flush();
+    Console.WriteLine("== Result: " + s.Job?.StatsText());
+    s.StopJob("(test done)");
+    sim.Kill();
+    Console.WriteLine("== DONE");
+    return;
+}
+
 if (scenario == "breaks")
 {
     Console.WriteLine("== B1. Fishing: 8 casts, recast 1 s + random 2-5 s, breaks every 0.3-0.4 min for 6-10 s");

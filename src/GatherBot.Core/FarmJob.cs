@@ -10,7 +10,7 @@ namespace GatherBot.Core;
 /// </summary>
 public sealed class FarmJob : Job
 {
-    public int Kills, Pulls, Gaveup, WeaponSkills;
+    public int Kills, Pulls, Gaveup, WeaponSkills, Waits;
 
     private readonly HashSet<string> targets;
     private readonly bool useRoute;
@@ -26,6 +26,9 @@ public sealed class FarmJob : Job
     private readonly DancerSupport dancer;
     private readonly TrustCaller trusts;
     private readonly AbilityUser abilities;
+    private readonly HashSet<string> spawnWatch;
+    private double waitUntil;          // > 0 while waiting at the start of the route
+    private bool waitedThisLap;
     private readonly Dictionary<int, double> blacklist = new();
 
     public FarmJob(IGame game, BotSettings cfg) : base(game, cfg)
@@ -38,6 +41,9 @@ public sealed class FarmJob : Job
         dancer = new DancerSupport(game, cfg);
         trusts = cfg.FarmCallTrusts ? new TrustCaller(game, cfg.FarmTrusts) : null;
         abilities = new AbilityUser(game, cfg);
+        spawnWatch = new HashSet<string>(
+            (cfg.FarmWaitForMobs ?? "").Split(',').Select(t => t.Trim()).Where(t => t != ""),
+            StringComparer.OrdinalIgnoreCase);
     }
 
     public override string Name => "farm";
@@ -45,7 +51,7 @@ public sealed class FarmJob : Job
     public override bool HandlesCombat => true;
     public override bool AtSafePoint => state == "travel" && follow?.Crossing != true && trusts?.Busy != true;
     public override void OnResume(double now) { follow?.ResetProgress(now); }
-    public override IEnumerable<string> WatchMobs => targets;
+    public override IEnumerable<string> WatchMobs => targets.Concat(spawnWatch);
     public override bool WatchAttackers => Cfg.FarmFightBack;
     public override string Describe() =>
         $"farming {string.Join(", ", targets)}" + (useRoute ? $" along route \"{routeName}\"" : " around this spot");
@@ -53,6 +59,7 @@ public sealed class FarmJob : Job
     public override string StatsText()
     {
         var s = $"Kills {Kills} | Pulls {Pulls} | Gave up {Gaveup} | Weapon skills {WeaponSkills}";
+        if (Waits > 0) s += $" | Waits at start {Waits}";
         if (dancer.SambasUsed + dancer.CuresUsed + dancer.WaltzesUsed > 0)
             s += $" | Sambas {dancer.SambasUsed} | Curing Waltzes {dancer.CuresUsed} | Healing Waltzes {dancer.WaltzesUsed}";
         if (trusts != null) s += $" | Trusts called {trusts.Called}";
@@ -114,7 +121,9 @@ public sealed class FarmJob : Job
             if (blacklist.TryGetValue(e.Index, out var until) && until > now) continue;
             // Anything fighting us (the bridge reports up to 50 yalms; ranged/caster monsters can be far).
             bool attacking = (Cfg.FarmFightBack || defend) && (e.TargetsMe && e.Status == 1 || e.Claim == 1);
-            bool wanted = targets.Contains(e.Name) && e.Distance <= Cfg.FarmDetect && e.Claim != 2;
+            // Named targets within the detection distance; monsters on the wait list are chased from
+            // as far as the bridge reports them (50 yalms), e.g. a notorious monster popping.
+            bool wanted = e.Claim != 2 && ((targets.Contains(e.Name) && e.Distance <= Cfg.FarmDetect) || spawnWatch.Contains(e.Name));
             if (!attacking && !wanted) continue;
             // Attackers outrank targets; otherwise the nearest wins.
             if (best == null || (attacking && !bestAttacking) || (attacking == bestAttacking && e.Distance < best.Distance))
@@ -149,6 +158,12 @@ public sealed class FarmJob : Job
                 if (next != null)
                 {
                     trusts?.Cancel();
+                    if (waitUntil > 0 && spawnWatch.Contains(next.Name))
+                    {
+                        G.Log($"{next.Name} appeared ({next.Distance:0} yalms); ending the wait.");
+                        waitUntil = 0; waitedThisLap = true;
+                        if (follow != null) follow.HoldAtStart = false;
+                    }
                     if (s.Status == 33) G.Command("/heal");   // stand up
                     G.StopRunning();
                     mob = next.Index; mobName = next.Name;
@@ -183,7 +198,40 @@ public sealed class FarmJob : Job
                 }
                 if (follow != null)
                 {
+                    // Between laps: back to the start and wait (a spawn on the wait list ends it via Pick above).
+                    bool waitOn = Cfg.FarmWaitAtStart;
+                    if (!waitOn) { follow.HoldAtStart = false; waitUntil = 0; }
+                    else
+                    {
+                        if (follow.Waypoint != 0) waitedThisLap = false;   // we've left the start: next arrival waits again
+                        follow.HoldAtStart = !waitedThisLap;
+                        if (waitUntil > 0)
+                        {
+                            if (now >= waitUntil)
+                            {
+                                G.Log("Done waiting; starting the next lap.");
+                                waitUntil = 0; waitedThisLap = true; follow.HoldAtStart = false;
+                                follow.ResetProgress(now);
+                            }
+                            else
+                            {
+                                // A fight may have pulled us away: walk back to the start and keep waiting.
+                                if (follow.DistanceToStart() > Cfg.RouteReach) { var p0 = follow.Route.Points[0]; G.RunTowards(p0[0], p0[1], p0[2]); }
+                                else G.StopRunning();
+                                var also = spawnWatch.Count > 0 ? $" or until {string.Join(", ", spawnWatch)} appears" : "";
+                                StatusText = $"Waiting at the start: {waitUntil - now:0}s left{also}";
+                                return TickResult.None;
+                            }
+                        }
+                    }
                     var r = follow.Step(now);
+                    if (waitOn && follow.HeldAtStart && waitUntil == 0)
+                    {
+                        double secs = Util.Rand(Math.Min(Cfg.FarmWaitMin, Cfg.FarmWaitMax), Math.Max(Cfg.FarmWaitMin, Cfg.FarmWaitMax));
+                        waitUntil = now + secs;
+                        Waits++;
+                        G.Log($"Back at the start; waiting {secs:0} s{(spawnWatch.Count > 0 ? $" (or until {string.Join(", ", spawnWatch)} appears)" : "")}.");
+                    }
                     StatusText = $"Looking for {string.Join(", ", targets)} - {follow.StatusText}";
                     return r;
                 }

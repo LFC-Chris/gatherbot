@@ -66,6 +66,13 @@ public sealed class BotSettings
     public int FarmRestUntil { get; set; } = 95;
     public int FarmMaxKills { get; set; } = 0;
 
+    // Farming on a route: between laps, go back to the start and wait.
+    public bool FarmWaitAtStart { get; set; } = false;
+    public double FarmWaitMin { get; set; } = 60;    // seconds
+    public double FarmWaitMax { get; set; } = 120;
+    /// <summary>Monster names (comma separated) that end the wait early when they appear; the bot goes after them.</summary>
+    public string FarmWaitForMobs { get; set; } = "";
+
     // Farming: dancer support (main or support job DNC)
     public bool FarmUseSamba { get; set; } = false;
     /// <summary>"Drain Samba", "Aspir Samba" or "Haste Samba"; the highest tier your level allows is used.</summary>

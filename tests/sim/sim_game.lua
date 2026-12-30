@@ -237,6 +237,12 @@ AshitaCore = {
                 end);
                 return;
             end
+            if (c == '/spawnnm') then
+                ents[86] = { name = 'Leaping Lizzy', x = 6, y = -14, z = 0, st = 0, sid = 0x01000086, mob = true, hp = 100, claim = 0, tgt = 0, dmg = 5 };
+                ents[86].home = { 6, -14 };
+                print('  [game] Leaping Lizzy SPAWNS at (6, -14)');
+                return;
+            end
             local dismiss = c:match('^/dismiss (.+)$');
             if (dismiss ~= nil) then
                 for k = 1, 5 do if (trusts[k] == dismiss) then trusts[k] = nil; print('  [game] ' .. dismiss .. ' LEAVES the party'); end end

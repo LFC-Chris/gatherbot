@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+- Farming on a route: **wait at the start between laps**. At the end of each lap the bot returns to the route's first waypoint and waits for a random time in a range you set before starting the next lap. In back-and-forth mode it waits only at the start end.
+  - **Or until a monster appears:** list monsters (for example a notorious monster) that end the wait early. When one appears within 50 yalms, the bot goes after it, even beyond your detection distance. Listed monsters are hunted any time they show up.
+  - If a fight pulls the bot away during the wait, it walks back to the start and carries on waiting.
+
 ## 1.7.0
 - **Random delay range:** "Random extra delay" on the Options tab is now a from/to range (up to 60 s). A fresh random amount is added to every wait between actions: gathering attempts, digs, casts, synths and after kills.
 - **Breaks:** optionally, every so often (a random number of minutes in a range you set) the bot stops for a random length of time, then carries on. It only breaks at a safe moment: never mid-trade, mid-cast, mid-synth, mid-fight or crossing a zone line. If something attacks you, the break ends early. Each break is written to the log.

@@ -263,6 +263,11 @@ public sealed class MainForm : Form
         UpdateMode();
         Row(g, null, useRoute);
         Row(g, "Route", routes);
+        Row(g, null, Check("Between laps, go back to the start of the route and wait", cfg.FarmWaitAtStart, v => cfg.FarmWaitAtStart = v));
+        Row(g, "Wait, from (s)", Num(cfg.FarmWaitMin, 0, 7200, 0, v => cfg.FarmWaitMin = v));
+        Row(g, "Wait, to (s)", Num(cfg.FarmWaitMax, 0, 7200, 0, v => cfg.FarmWaitMax = v));
+        Row(g, "Or until one of these appears", Text_(cfg.FarmWaitForMobs, 360, v => cfg.FarmWaitForMobs = v));
+        Note(g, "Optional, comma separated (e.g. a notorious monster). When one appears within 50 yalms, the wait ends and the bot goes after it. These are hunted any time they show up, not only while waiting.");
 
         Row(g, null, Check("Fight back against anything that attacks me", cfg.FarmFightBack, v => cfg.FarmFightBack = v));
         Row(g, "Melee range (yalms)", Num(cfg.FarmMeleeRange, 1, 6, 1, v => cfg.FarmMeleeRange = v));

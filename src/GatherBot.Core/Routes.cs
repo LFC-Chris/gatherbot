@@ -176,6 +176,12 @@ public sealed class RouteFollower
     public int Laps { get; private set; }
     public int Crossings { get; private set; }
     public string StatusText { get; private set; } = "";
+
+    /// <summary>When true, the follower stops at the first waypoint (after having moved along the route) instead of starting the next lap.</summary>
+    public bool HoldAtStart { get; set; }
+    /// <summary>True while it's holding at the first waypoint because of <see cref="HoldAtStart"/>.</summary>
+    public bool HeldAtStart { get; private set; }
+    private int advancesSinceStart;
     /// <summary>True while going through a zone line or waiting for the next map to load.</summary>
     public bool Crossing => state != "follow";
 
@@ -239,6 +245,13 @@ public sealed class RouteFollower
         lastDist = null; progressAt = now;
     }
 
+    /// <summary>Distance to the route's first waypoint.</summary>
+    public double DistanceToStart()
+    {
+        var p = Route.Points[0];
+        return G.DistanceTo(p[0], p[1], p[2]);
+    }
+
     /// <summary>Restart stuck detection (call after pausing in place, e.g. while digging).</summary>
     public void ResetProgress(double now) { lastDist = null; progressAt = now; }
 
@@ -249,6 +262,7 @@ public sealed class RouteFollower
     {
         int n = Route.Points.Count, from = Waypoint, next = Waypoint + dir;
         advancedThisLap++;
+        advancesSinceStart++;
         if (next >= n || next < 0)
         {
             // Only count a lap once we've covered at least half the route (starting right at the end
@@ -360,9 +374,18 @@ public sealed class RouteFollower
     {
         var p = Route.Points[Waypoint];
         double dist = G.DistanceTo(p[0], p[1], p[2]);
+        HeldAtStart = false;
         if (dist <= cfg.RouteReach)
         {
             stuckCount = 0;
+            // Back at the start after going round: hold here if the job asked us to.
+            if (Waypoint == 0 && HoldAtStart && advancesSinceStart > 0)
+            {
+                G.StopRunning();
+                HeldAtStart = true;
+                StatusText = "At the start of the route";
+                return TickResult.None;
+            }
             if (!Advance(now)) { G.StopRunning(); return TickResult.Stop($"Finished {Laps} laps."); }
             return TickResult.None;
         }
